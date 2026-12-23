@@ -1,11 +1,13 @@
 # Eclipseへのインストール
 
+[公式 Releases](https://github.com/updateit-co-jp/editroom-mc-chappy/releases) で対象版を選んでください。以下の `<version>` は選んだ版に読み替えます。安定版も JAR は未署名です。配布元と ZIP の SHA-256 を確認してから導入してください。
+
 ## 推奨: ゼロネットワークインストーラー
 
 インストール中に登録済みupdate siteへ問い合わせたくない場合は、次を使用します。
 
 ```text
-dist/editroom-mc-chappy-zero-network-installer-1.0.0-dev002.zip
+dist/editroom-mc-chappy-zero-network-installer-<version>.zip
 ```
 
 1. Eclipseを終了する
@@ -47,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -EclipsePath "C:\
 4. `dropins/mc-chappy/eclipse/plugins/` と `dropins/mc-chappy/eclipse/features/` があることを確認し、Eclipseを起動します。
 
 ```text
-dist/editroom-mc-chappy-dropins-1.0.0-dev002.zip
+dist/editroom-mc-chappy-dropins-<version>.zip
 ```
 
 ドロップインZIPとゼロネットワークインストーラーは、会話フォントも含めて一括でインストールします。
@@ -58,7 +60,7 @@ dist/editroom-mc-chappy-dropins-1.0.0-dev002.zip
 2. 「Add...」で、開発版の更新サイト `https://updateit-co-jp.github.io/editroom-mc-chappy/updates/preview/` を入力するか、「Archive...」で次のZIPを選択
 
 ```text
-dist/editroom-mc-chappy-update-site-1.0.0-dev002.zip
+dist/editroom-mc-chappy-update-site-<version>.zip
 ```
 
 3. 「EDITROOM-mc-chappy」を選択します。同梱書体も使う場合は、「EDITROOM-mc-chappy - Optional Fonts」の「UDEV Gothic NF」も選択してインストールし、Eclipse を再起動します。

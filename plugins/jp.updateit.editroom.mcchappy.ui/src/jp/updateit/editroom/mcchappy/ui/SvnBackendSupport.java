@@ -25,10 +25,13 @@ final class SvnBackendSupport {
         });
     }
     static SvnResult execute(String id,SvnResolvedRequest request,SvnExecutionContext context) throws SvnToolException {
+        return executeWithLabel(id, request, context).result();
+    }
+    static SvnBackend.Execution executeWithLabel(String id, SvnResolvedRequest request, SvnExecutionContext context) throws SvnToolException {
         return withBackend(id, backend -> {
             SvnAvailability a = backend.availability();
             if (!a.available()) throw new SvnToolException(a.reason());
-            return backend.execute(request, context);
+            return backend.executeWithLabel(request, context);
         });
     }
     @FunctionalInterface private interface BackendAction<T> { T run(SvnBackend backend) throws Exception; }

@@ -48,8 +48,8 @@ final class SvnToolCalls {
                                 throw new SvnToolException("SVN commit was disabled before execution");
                         }
                         SvnResolvedRequest resolved = new SvnResolvedRequest(request,path,paths);
-                        SvnResult result=SvnBackendSupport.execute(backend,resolved,context);
-                        context.checkActive(); response.complete(reply(true,SvnResultFormatter.format(result,resolved,backend)));
+                        SvnBackend.Execution execution = SvnBackendSupport.executeWithLabel(backend, resolved, context);
+                        context.checkActive(); response.complete(reply(true,SvnResultFormatter.format(execution.result(),resolved,execution.label())));
                     } catch(Exception e) {response.complete(reply(false,e instanceof SvnToolException?e.getMessage():"SVN operation failed; check Eclipse Error Log"));}
                 }));
                 response.completeOnTimeout(reply(false,"SVN operation timed out; commit outcome may be unknown"),timeout,TimeUnit.SECONDS)

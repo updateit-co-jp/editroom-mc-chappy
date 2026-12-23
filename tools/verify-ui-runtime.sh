@@ -104,6 +104,11 @@ JAVA
 cat > "$STUBS/jp/updateit/editroom/mcchappy/ui/SvnBackendSupport.java" <<'JAVA'
 package jp.updateit.editroom.mcchappy.ui;
 final class SvnBackendSupport {
+    static jp.updateit.editroom.mcchappy.core.svn.SvnBackend.Execution executeWithLabel(String id,
+            jp.updateit.editroom.mcchappy.core.svn.SvnResolvedRequest request,
+            jp.updateit.editroom.mcchappy.core.svn.SvnExecutionContext context) throws jp.updateit.editroom.mcchappy.core.svn.SvnToolException {
+        throw new jp.updateit.editroom.mcchappy.core.svn.SvnToolException("No host SVN backend in the standalone runtime harness");
+    }
     static jp.updateit.editroom.mcchappy.core.svn.SvnResult execute(String id,
             jp.updateit.editroom.mcchappy.core.svn.SvnResolvedRequest request,
             jp.updateit.editroom.mcchappy.core.svn.SvnExecutionContext context) throws jp.updateit.editroom.mcchappy.core.svn.SvnToolException {

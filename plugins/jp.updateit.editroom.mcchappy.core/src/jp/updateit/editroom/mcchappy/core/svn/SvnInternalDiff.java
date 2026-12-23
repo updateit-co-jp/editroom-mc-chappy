@@ -6,7 +6,7 @@ public final class SvnInternalDiff {
     public static String unified(String path, String before, String after) throws SvnToolException {
         if (before.equals(after)) return "";
         var oldLines = before.lines().toList(); var newLines = after.lines().toList();
-        if (oldLines.size() + newLines.size() > 4000) throw new SvnToolException("Subclipse diff exceeds the line limit; use SVN CLI");
+        if (oldLines.size() + newLines.size() > 4000) throw new SvnToolException("SVN diff exceeds the line limit; use SVN CLI");
         StringBuilder out = new StringBuilder("--- " + path + "\n+++ " + path + "\n@@ -"
                 + (oldLines.isEmpty() ? "0" : "1") + "," + oldLines.size() + " +"
                 + (newLines.isEmpty() ? "0" : "1") + "," + newLines.size() + " @@\n");

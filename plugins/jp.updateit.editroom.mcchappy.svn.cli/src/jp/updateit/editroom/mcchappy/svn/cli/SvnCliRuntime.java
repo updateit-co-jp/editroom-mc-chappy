@@ -69,7 +69,7 @@ final class SvnCliRuntime {
                 if(SvnSystemExecutable.applies(Platform.getOS()))return systemExecutable();
                 throw new SvnToolException(installer().supported()
                     ? "SVN CLI is not installed. Use Download / Install in Preferences > MC-Chappy > SVN."
-                    : "Automatic SVN CLI installation is not supported for " + Platform.getOS()+"/"+Platform.getOSArch()+". Use Subclipse or see the Apache binary packages page.");
+                    : "Automatic SVN CLI installation is not supported for " + Platform.getOS()+"/"+Platform.getOSArch()+". Use editroom-subclipse / Subclipse or see the Apache binary packages page.");
             }
             Map<String,Object> manifest;
             try(var in=manifestUrl.openStream()) {manifest=MiniJson.parseObject(new String(in.readNBytes(1024*1024),java.nio.charset.StandardCharsets.UTF_8));}

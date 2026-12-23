@@ -188,6 +188,12 @@
                 <copy todir="${zero.network.root}">
                   <fileset refid="release.legal.files"/>
                 </copy>
+                <!-- Hash each payload file outside the payload. All native launchers
+                     verify their copy before the previous installation is moved. -->
+                <mkdir dir="${zero.network.root}/checksums"/>
+                <checksum algorithm="SHA-256" fileext=".sha256" todir="${zero.network.root}/checksums">
+                  <fileset dir="${zero.network.root}/payload/mc-chappy"/>
+                </checksum>
                 <chmod dir="${zero.network.root}" includes="*.sh,*.command" perm="755"/>
                 <zip destfile="${codex.dist.dir}/${codex.zero.network.archive.name}.zip">
                   <zipfileset dir="${zero.network.root}"

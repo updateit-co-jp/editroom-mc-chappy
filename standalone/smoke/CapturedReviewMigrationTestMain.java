@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit;
 
 import jp.updateit.editroom.mcchappy.core.TurnFileChanges;
 
-/** Same harness writes a real v0.15.4 record and reads it with v0.15.5. */
+/** Same harness writes a record with baseline sources and reads it with current sources. */
 public final class CapturedReviewMigrationTestMain {
     private static final String THREAD = "existing-thread";
     private static final String OLD_TURN = "old-unavailable-turn";
@@ -27,7 +27,7 @@ public final class CapturedReviewMigrationTestMain {
 
     private static void seed(Path base, Path project, Path path) throws Exception {
         Files.writeString(path, "before old turn\n");
-        // v0.15.4's fourth limit is retained-text bytes. A zero limit produces
+        // The baseline's fourth limit is retained-text bytes. A zero limit produces
         // the same unavailable reason as the large-project default-limit bug.
         WorkspaceChangeCapture.Snapshot baseline = WorkspaceChangeCapture.capture(List.of(project),
                 ignored -> StandardCharsets.UTF_8,
@@ -36,8 +36,8 @@ public final class CapturedReviewMigrationTestMain {
         FileChangeSupport old = collector(base, THREAD, project);
         save(old, THREAD, OLD_TURN, project, baseline.finish());
         HistoricalFileReview review = turn(old, THREAD, OLD_TURN, project, path);
-        unavailable(review, "old production seed");
-        System.out.println("PASS v0.15.4 wrote the real unavailable review: " + review.note());
+        unavailable(review, "baseline seed");
+        System.out.println("PASS baseline wrote the real unavailable review: " + review.note());
     }
 
     private static void verify(Path base, Path project, Path path) throws Exception {

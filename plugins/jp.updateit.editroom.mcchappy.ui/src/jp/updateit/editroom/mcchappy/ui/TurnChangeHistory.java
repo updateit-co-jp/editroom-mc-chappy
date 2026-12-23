@@ -404,7 +404,7 @@ final class TurnChangeHistory {
                 snapshot = state == null ? null : state.snapshot();
             }
         }
-        // A v0.15.0/1 snapshot may exist without its optional local index.
+        // A snapshot may exist without its optional local index.
         if (snapshot == null) return reviews.get(HistoricalReviewStore.key(
                 thread, turn, TurnFileChanges.SUMMARY_ID, path.toString()));
         return read(thread, turn, path, snapshot);

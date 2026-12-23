@@ -195,7 +195,7 @@ public final class ShellChangeTrackingTestMain {
         CompletableFuture<Void> release = new CompletableFuture<>();
         CountDownLatch entered = new CountDownLatch(1);
         EmptyObserver barrier = new EmptyObserver() {
-            // Deliberately no @Override so the same harness compiles against v0.15.3.
+            // Deliberately no @Override so the same harness compiles against a baseline.
             public CompletableFuture<Void> prepareTurn(CodexTurnCoordinator.Run run) {
                 entered.countDown(); return release;
             }

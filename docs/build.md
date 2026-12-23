@@ -34,8 +34,7 @@ mvnw.cmd -version
 mvnw.cmd -B -ntp clean verify
 ```
 
-The v0.12.1 Windows wrapper fix corrects LF-only `.cmd` line endings and
-replaces fragile CMD caret-continued `powershell -Command` expressions with
+The Windows wrapper uses CRLF line endings and delegates to
 `tools/bootstrap-maven.ps1`. The bootstrap checks JDK 21+, downloads Maven
 3.9.11 on first use, verifies its SHA-512 checksum, and preserves Maven
 arguments and exit codes. `MAVEN_DISTRIBUTION_URL` may override the download URL
@@ -44,7 +43,7 @@ when a network mirror is required (the mirror must also serve `.sha512`).
 Ubuntu上のJDK 21でMaven/Tychoを実行し、ZIPとSHA-256チェックサムをGitHub Releaseの
 ドラフトへ添付します。このワークフローはWindows/macOSのネイティブ検証や、
 実Codex CLIとの接続をリリース条件にしていません。必要に応じて各OSで個別に
-検証してください。実CLI接続の手順は[末尾の実接続テスト](#codex-app-server-実接続テストv0136)を参照してください。
+検証してください。実CLI接続の手順は[末尾の実接続テスト](#codex-app-server-実接続テスト)を参照してください。
 
 If the wrapper fails before Maven starts, inspect the explicit ERROR message.
 
@@ -126,7 +125,7 @@ python3 tools/validate_p2_archive.py \
 
 引数は「p2、dropins、ゼロネットワークインストーラー」の順で、バージョンは明示する（`*` で複数の過去版に展開されると引数がずれる）。
 
-## Codex App Server 実接続テスト（v0.13.6）
+## Codex App Server 実接続テスト
 
 外部アカウント認証や推論トークンを必要としない制御 API の疎通試験です。
 既存の `CODEX_HOME` を参照せず、一時ディレクトリに新規スレッドを作成します。

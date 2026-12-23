@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Use old and new production code to verify unavailable-history migration.
+"""Use baseline and current production code to verify unavailable-history migration.
 
-This focused check runs the same harness against a supplied v0.15.4 source tree
+This focused check runs the same harness against a supplied baseline source tree
 and then current sources, sharing only its temporary saved history and fixture
 file. It does not rebuild shared prerequisites or use a model/native UI.
 """

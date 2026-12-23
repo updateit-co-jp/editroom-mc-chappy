@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise genuine >512 MiB file streaming without allocating large heaps or disk blocks.
 
-Pass --baseline-source to demonstrate that v0.15.5 fails the exact same test.
+Pass --baseline-source to demonstrate that the baseline fails the exact same test.
 """
 import argparse
 from pathlib import Path

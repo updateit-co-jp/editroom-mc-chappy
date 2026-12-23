@@ -1,5 +1,5 @@
 #!/bin/sh
-# Project-local Maven bootstrap for Codex for Eclipse.
+# Project-local Maven bootstrap for MC-Chappy.
 # Pins Maven 3.9.11 because Tycho 5.0.3 is not compatible with Maven 3.9.9.
 set -eu
 

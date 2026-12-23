@@ -345,7 +345,7 @@ public final class ProjectScope {
             if (!lines.hasNext()) return false;
             first = lines.next();
         }
-        // v0.7 predates separate read/write rules.
+        // Stored scopes can predate separate read/write rules.
         if (first.equals("No eligible Eclipse projects are currently selected. "
                 + "Do not inspect or modify workspace files.")) return !lines.hasNext();
         if (first.equals("Only the following Eclipse projects are in scope for this task:")

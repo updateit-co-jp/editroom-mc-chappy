@@ -162,7 +162,7 @@ def run_probe(command: list[str], env: dict[str, str], cwd: Path) -> None:
     client = StdioClient(command, cwd, env)
     try:
         hello = client.request("initialize", {
-            "clientInfo": {"name": "codex_eclipse_ci", "title": "Codex for Eclipse CI smoke", "version": "1.0.0"},
+            "clientInfo": {"name": "codex_eclipse_ci", "title": "MC-Chappy CI smoke", "version": "1.0.0"},
             "capabilities": {"experimentalApi": True, "optOutNotificationMethods": [
                 "item/commandExecution/outputDelta", "item/reasoning/textDelta",
                 "item/reasoning/summaryTextDelta", "item/fileChange/outputDelta",

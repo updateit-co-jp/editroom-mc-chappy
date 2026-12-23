@@ -17,7 +17,7 @@ public final class ThreadDetailsTestMain {
         try (CodexAppServerClient client = CodexAppServerClient.launch(
                 List.of("python3", args[0]), Path.of("."), new JsonRpcListener() { },
                 Duration.ofSeconds(5), Duration.ofSeconds(5), Map.of())) {
-            client.initialize("history_test", "History test", "0.14.1").get(5, TimeUnit.SECONDS);
+            client.initialize("history_test", "History test", "1.0.0").get(5, TimeUnit.SECONDS);
             ThreadDetailsPage first = client.readThreadDetailsPage("details", null).get(5, TimeUnit.SECONDS);
             require(first.turns().size() == 2 && first.nextCursor() != null, "first full page missing");
             require(first.text().contains("START0" + "x".repeat(25000) + "END0"), "history text was truncated");

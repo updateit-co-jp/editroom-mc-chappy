@@ -16,7 +16,7 @@ Eclipse から OpenAI Codex を使うプラグインのドキュメントです�
 - [ビルドと検証](build.md)
 - [開発用 Eclipse への導入](development.md)
 - [RCP ワークスペース設定](RCP_WORKSPACE_SETUP.md)
-- [ファイルシステムのアクセス制御](FILESYSTEM_ACCESS_POLICY_0.8.7.md)
+- [ファイルシステムのアクセス制御](FILESYSTEM_ACCESS_POLICY.md)
 - [リリースとバージョン](release.md)
 
 ## 法務

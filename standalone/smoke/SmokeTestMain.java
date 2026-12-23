@@ -118,8 +118,8 @@ public final class SmokeTestMain {
         try (CodexAppServerClient client = CodexAppServerClient.launch(command, work, listener)) {
             Map<String, Object> init = client.initialize(
                     "updateit_codex_eclipse_smoke",
-                    "Codex for Eclipse Smoke Test",
-                    "0.13.8").get(5, TimeUnit.SECONDS);
+                    "MC-Chappy Smoke Test",
+                    "1.0.0").get(5, TimeUnit.SECONDS);
             require("mock-codex-app-server/0.2".equals(init.get("userAgent")), "initialize failed: " + init);
 
             AccountReadResult accountBefore = client.accountRead().get(5, TimeUnit.SECONDS);

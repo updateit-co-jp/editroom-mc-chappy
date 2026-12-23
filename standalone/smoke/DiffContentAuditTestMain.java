@@ -5,7 +5,7 @@ import java.util.List;
 
 import jp.updateit.editroom.mcchappy.core.UnifiedDiffApplier;
 
-/** Executable comparison-content regressions found in the v0.15.1 follow-up audit. */
+/** Executable comparison-content regressions. */
 public final class DiffContentAuditTestMain {
     private static final String EOF = "\\ No newline at end of file\n";
     private static final List<String> failures = new ArrayList<>();

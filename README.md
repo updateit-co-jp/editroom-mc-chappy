@@ -6,8 +6,6 @@
 
 開発版: **1.0.0-dev001**（安定版 1.0.0 は未公開）。版の付け方は [リリースとバージョン](docs/release.md) を参照してください。
 
-旧名称は「Codex for Eclipse」です。パッケージと製品IDを変更したため、旧版からの上書き更新や設定・プラグイン側の履歴の移行には対応していません。[旧版をアンインストールしてから新規導入](docs/install.md#旧版からの切り替え)してください。
-
 ## 主な機能
 
 - **MC-Chappy ビュー**: スレッド履歴、会話、Thinking の進捗表示、バックグラウンド実行
@@ -17,7 +15,7 @@
   - 変更は表示中の会話や履歴から開き直した会話にも反映します。プロジェクトを特定できない場合は相対パスを推測せず、短い表示を維持します。絶対パスにはローカルのユーザー名などが含まれる場合があります。コピー内容、差分、Explorer の対象は変わりません。
   - 「Explorerで表示」の表示先は、設定 → MC-Chappy → 表示で Project Explorer（既定）または Package Explorer を選択できます。選択したビューが利用できない場合はもう一方を開きます。
 - **Eclipse 連携**: Working Projects の範囲制御、ワークスペース READ ツール、Java 向け IDE Tool（JDT がある場合）
-- **承認とサンドボックス**: 承認プロンプトの切り替え、ファイルシステムアクセスの制限（[FILESYSTEM_ACCESS_POLICY_0.8.7.md](docs/FILESYSTEM_ACCESS_POLICY_0.8.7.md)）
+- **承認とサンドボックス**: 承認プロンプトの切り替え、ファイルシステムアクセスの制限（[FILESYSTEM_ACCESS_POLICY.md](docs/FILESYSTEM_ACCESS_POLICY.md)）
 - **Codex CLI の管理**: 公式 GitHub Releases から SHA-256 検証付きで取得、または既存の CLI を使用
 - **SVN 連携**: Managed SVN CLI / Subclipse による履歴・差分の読み取り（[SVN_RUNTIME.md](docs/SVN_RUNTIME.md)）
 

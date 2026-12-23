@@ -94,7 +94,7 @@ final class EclipseToolSupport implements AutoCloseable {
 
     private void forceStart(Bundle bundle) {
         try {
-            // 0.6.9 declared this service-only bundle lazy. A lazily started bundle can
+            // This service-only bundle can be lazy. A lazily started bundle can
             // remain STARTING forever because no consumer loads one of its classes.
             // Loading the activator forces that legacy state to activate; current
             // bundles are eager and are started normally.

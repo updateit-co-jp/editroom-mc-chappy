@@ -160,7 +160,7 @@ enabled = false
     results = []
     try:
         version = subprocess.run([args.codex, '--version'], env=env, capture_output=True, text=True, check=True).stdout.strip()
-        request('initialize', {'clientInfo': {'name': 'codex_eclipse_producer_probe', 'version': '0.15.4'},
+        request('initialize', {'clientInfo': {'name': 'codex_eclipse_producer_probe', 'version': '1.0.0'},
                                'capabilities': {'experimentalApi': True}})
         send({'method': 'initialized', 'params': {}})
         for case in cases:

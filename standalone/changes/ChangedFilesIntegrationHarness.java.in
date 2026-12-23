@@ -125,7 +125,7 @@ public final class ChangedFilesIntegrationHarness {
                         } catch (Throwable error) { failure.set(error); patch.countDown(); done.countDown(); }
                     }
                 }, Duration.ofSeconds(5), Duration.ofSeconds(5))) {
-            client.initialize("changes_test", "Changes test", "0.15.4").get(5, TimeUnit.SECONDS);
+            client.initialize("changes_test", "Changes test", "1.0.0").get(5, TimeUnit.SECONDS);
             client.startThread(cwd, "fixture", List.of()).get(5, TimeUnit.SECONDS);
             client.startTurn(run.threadId(), "edit", cwd, "fixture", null, "default").get(5, TimeUnit.SECONDS);
             require(patch.await(5, TimeUnit.SECONDS), "initialize must not suppress patchUpdated");

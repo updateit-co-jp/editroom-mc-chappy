@@ -7,7 +7,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 
-/** Reproduces v0.15.5's 512 MiB SHA-256 quota hiding a later Java source edit. */
+/** A 512 MiB SHA-256 quota must not hide a later Java source edit. */
 public final class WorkspaceChangeCaptureHashBudgetTestMain {
     private WorkspaceChangeCaptureHashBudgetTestMain() { }
 

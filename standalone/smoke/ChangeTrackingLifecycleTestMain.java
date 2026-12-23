@@ -137,7 +137,7 @@ public final class ChangeTrackingLifecycleTestMain {
             restarted.setHistoryDirectory(history);
             restarted.restoreTurnHistory(worker.id, cwd);
             int persisted = restarted.filesForTurn(worker.id, "turn-one").files().size();
-            System.out.println((baseline ? "0.15.1 BASELINE" : "0.15.4 FIXED")
+            System.out.println((baseline ? "BASELINE" : "FIXED")
                     + " closed View: rows=" + rows + ", restart rows=" + persisted
                     + ", worker completed=" + !run.busy() + ", replay abbreviated=" + run.replay().abbreviated());
             if (baseline) {
@@ -317,8 +317,8 @@ public final class ChangeTrackingLifecycleTestMain {
 
     private static void awaitFinalCollection(CodexTurnCoordinator coordinator) throws Exception {
         try {
-            // Older releases finish synchronously. Keep the same probe runnable
-            // against v0.15.1 while awaiting the new durable collection gate.
+            // A baseline may finish synchronously. Keep the same probe runnable
+            // against it while awaiting the new durable collection gate.
             var method = CodexTurnCoordinator.class.getDeclaredMethod("pendingCompletions");
             method.setAccessible(true);
             ((CompletableFuture<?>) method.invoke(coordinator)).get(5, TimeUnit.SECONDS);

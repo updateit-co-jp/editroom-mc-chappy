@@ -6,7 +6,7 @@
 
 1. Open **Preferences / Settings**.
 2. Open **Install/Update > Available Software Sites**.
-3. Remove or disable every missing `jar:file:` entry that points to an old `editroom-mc-chappy-*.zip` or `codex-for-eclipse-*.zip` (the former product name).
+3. Remove or disable every missing `jar:file:` entry that points to an old `editroom-mc-chappy-*.zip`.
 4. Add only the current update-site ZIP when another installation or update is required.
 5. Restart Eclipse. Use `-clean` once if the stale entries continue to be queried.
 

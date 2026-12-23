@@ -3,7 +3,7 @@
 
 Build core/UI runtime prerequisites and either verify-file-review.sh or
 verify-change-history-ui.py first.
---baseline-root compiles the identical harness with v0.15.3 production sources;
+--baseline-root compiles the identical harness with baseline production sources;
 its nonzero exit demonstrates the pre-fix failures. No model or network is used.
 """
 from pathlib import Path
@@ -62,8 +62,8 @@ def main():
                         '-cp', classpath, '-d', temporary, *map(str, sources)], check=True)
         command = ['java', '-cp', temporary + os.pathsep + classpath,
                    'jp.updateit.editroom.mcchappy.ui.ShellChangeTrackingTestMain']
-        # The recorded App Server trace is kept in the development repository only.
-        recording = ROOT / 'verification/producer-shell-only-0.15.4'
+        # The recorded App Server trace is optional.
+        recording = ROOT / 'verification/producer-shell-only'
         if recording.is_dir():
             command.append(str(recording))
         else:

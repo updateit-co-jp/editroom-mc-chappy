@@ -246,7 +246,7 @@ public final class TurnChangeHistoryTestMain {
         require(combined.available() && combined.before().contains("before\n") && combined.after().contains("after\n"),
                 "aggregate-only cumulative comparison uses its saved diff instead of blank placeholder review contents");
 
-        // v0.15.0 stored combined sparse text with display annotations, without @@ coordinates.
+        // Stored history can hold combined sparse text with display annotations, without @@ coordinates.
         Path cache = cwd.resolve("legacy-cache");
         HistoricalReviewStore legacy = new HistoricalReviewStore(); legacy.setDirectory(cache);
         legacy.put(HistoricalReviewStore.key("thread", "old", TurnFileChanges.SUMMARY_ID, cwd.resolve("a.txt").toString()),

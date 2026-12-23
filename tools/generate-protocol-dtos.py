@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the Java DTO projection used by Codex for Eclipse.
+"""Generate the Java DTO projection used by MC-Chappy.
 
 The checked-in projection schema defines the Java-facing subset and stable field
 names used by the plug-in. When ``--upstream-schema`` is supplied, the generator

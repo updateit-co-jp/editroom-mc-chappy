@@ -3,7 +3,7 @@
 
 Requires JDK 21 and GNU diff (DIFF may name its executable). No Eclipse doubles are
 used: only the actual three pure production comparison classes are compiled.
-Seed 732597 / 1000 cases reproduce the independent v0.15.2 release audit. Optional
+Seed 732597 / 1000 cases reproduce the independent release audit. Optional
 --output-dir preserves every case as base64 TSV and readable JSON for diagnosis.
 """
 from pathlib import Path

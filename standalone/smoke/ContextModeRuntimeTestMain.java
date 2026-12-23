@@ -18,9 +18,9 @@ public final class ContextModeRuntimeTestMain {
         legacy.setValue(PreferenceConstants.CONTEXT_MODE_ENABLED, true);
         PreferenceMigrations.apply(legacy);
         assertFalse(legacy.getBoolean(PreferenceConstants.CONTEXT_MODE_ENABLED),
-                "0.7.7 migration must disable a previously enabled context-mode setting");
+                "migration must disable a previously enabled context-mode setting");
         assertTrue(legacy.getBoolean(PreferenceConstants.CONTEXT_MODE_DISABLED_BY_DEFAULT_MIGRATED),
-                "0.7.7 migration must record completion");
+                "migration must record completion");
 
         legacy.setValue(PreferenceConstants.CONTEXT_MODE_ENABLED, true);
         PreferenceMigrations.apply(legacy);

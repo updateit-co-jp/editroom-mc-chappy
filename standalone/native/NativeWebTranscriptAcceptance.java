@@ -2012,7 +2012,7 @@ public final class NativeWebTranscriptAcceptance implements IApplication {
         var clipboard = new Clipboard(display);
         var shell = new Shell(display);
         try {
-            shell.setText("Codex for Eclipse — Changed Files");
+            shell.setText("MC-Chappy — Changed Files");
             shell.setSize(760, 500);
             var stack = new StackLayout();
             shell.setLayout(stack);

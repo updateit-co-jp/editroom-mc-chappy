@@ -2,7 +2,7 @@
 """Run the real coordinator with its change tracker and no attached native View.
 
 Requires verify-core.sh, verify-ui-runtime.sh and verify-file-review.sh first.
---baseline-root points at a verified v0.15.1 checkout to show the closed-View gap.
+--baseline-root points at a verified baseline checkout to show the closed-View gap.
 """
 from pathlib import Path
 import argparse

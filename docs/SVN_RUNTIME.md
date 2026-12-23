@@ -2,7 +2,7 @@
 
 ## Reading tool results
 
-### Repository URLs and revisions (0.16.8+)
+### Repository URLs and revisions
 
 The read tools `log`, `diff`, `cat`, `info`, `list`, `blame`, `propget` and `proplist` accept an optional `url`. Keep `path` as a local working-copy path inside the thread's Working Projects; it identifies the repository and supplies the backend/authentication context. `url` accepts an absolute URL in that repository or `^/path` relative to its repository root. A branch checkout can therefore inspect TRUNK without switching or updating the checkout.
 
@@ -47,7 +47,7 @@ The download comes directly from VisualSVN's HTTPS site. [Apache's binary packag
 
 The plugin checks archive and installed-file hashes, then runs the selected executable's `--version --quiet` to verify availability. Tool execution uses the absolute managed executable, literal arguments and no shell. Extra administrative executables in the vendor ZIP are omitted. The operation allowlist remains authoritative; commit remains disabled by default and requires the existing explicit opt-in.
 
-### macOS / Linux: user-installed Subversion (0.16.7+)
+### macOS / Linux: user-installed Subversion
 
 Apache publishes no macOS/Linux binaries, and the packagers listed on the Apache binary packages page for those platforms are package managers (Homebrew, MacPorts, Fink, distribution packages) rather than standalone archives. Codex therefore uses a Subversion client that the user installed, for example:
 

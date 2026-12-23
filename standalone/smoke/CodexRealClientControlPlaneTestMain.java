@@ -36,7 +36,7 @@ public final class CodexRealClientControlPlaneTestMain {
                 }, Duration.ofSeconds(25), Duration.ofSeconds(25),
                 Map.of("CODEX_HOME", home.toString()))) {
             Map<String, Object> hello = client.initialize(
-                    "codex_eclipse_ci_java", "Codex for Eclipse Java Client Smoke", "0.13.8")
+                    "codex_eclipse_ci_java", "MC-Chappy Java Client Smoke", "1.0.0")
                     .get(25, TimeUnit.SECONDS);
             require(hello.get("userAgent") instanceof String, "initialize userAgent missing");
             client.accountRead().get(25, TimeUnit.SECONDS);

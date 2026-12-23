@@ -679,9 +679,9 @@ def verify_055_interaction_and_context_mode() -> None:
     ui_manifest = read("plugins/jp.updateit.editroom.mcchappy.ui/META-INF/MANIFEST.MF")
 
     if "final String message =" not in view:
-        fail("0.7.7 send payload must be captured in a final local variable before async callbacks")
+        fail("send payload must be captured in a final local variable before async callbacks")
     if "message = ContextModeInstructions.augment(message)" in view:
-        fail("0.7.7 send payload must not be reassigned before lambda capture")
+        fail("send payload must not be reassigned before lambda capture")
 
     for required in (
         "LocalSelectionTransfer",
@@ -700,7 +700,7 @@ def verify_055_interaction_and_context_mode() -> None:
         "ContextModeInstructions.augment(baseMessage)",
     ):
         if required not in view:
-            fail(f"0.7.7 View interaction is missing {required}")
+            fail(f"View interaction is missing {required}")
     for required in (
         "ITreeContentProvider",
         "collectMarkers",
@@ -712,7 +712,7 @@ def verify_055_interaction_and_context_mode() -> None:
         "all descendants",
     ):
         if required not in resolver:
-            fail(f"0.7.7 context resolver is missing {required}")
+            fail(f"context resolver is missing {required}")
     prompt_block = view[view.index("prompt.addListener(SWT.KeyDown"):view.index("Composite sendRow")]
     key_down, separator, traverse = prompt_block.partition("prompt.addListener(SWT.Traverse")
     if not separator or key_down.count("toggleMode();") != 1 or "toggleMode();" in traverse:
@@ -815,41 +815,41 @@ def verify_077_context_mode_disabled_by_default() -> None:
     regression = read("standalone/smoke/ContextModeRuntimeTestMain.java")
 
     if "defaults.putBoolean(PreferenceConstants.CONTEXT_MODE_ENABLED, false)" not in initializer:
-        fail("0.7.7 context-mode default must be disabled")
+        fail("context-mode default must be disabled")
     if "CONTEXT_MODE_DISABLED_BY_DEFAULT_MIGRATED" not in constants:
-        fail("0.7.7 context-mode migration marker is missing")
+        fail("context-mode migration marker is missing")
     if "PreferenceMigrations.apply(getPreferenceStore())" not in plugin:
-        fail("0.7.7 must apply the one-time context-mode preference migration on startup")
+        fail("must apply the one-time context-mode preference migration on startup")
     for marker in (
         "CONTEXT_MODE_DISABLED_BY_DEFAULT_MIGRATED",
         "setValue(PreferenceConstants.CONTEXT_MODE_ENABLED, false)",
         "setValue(PreferenceConstants.CONTEXT_MODE_DISABLED_BY_DEFAULT_MIGRATED, true)",
     ):
         if marker not in migration:
-            fail(f"0.7.7 context-mode one-time migration is missing {marker}")
+            fail(f"context-mode one-time migration is missing {marker}")
     if "!store.getBoolean(PreferenceConstants.CONTEXT_MODE_ENABLED)" not in runtime:
-        fail("0.7.7 context-mode runtime must honor the post-migration user preference")
+        fail("context-mode runtime must honor the post-migration user preference")
     if ".getBoolean(PreferenceConstants.CONTEXT_MODE_ENABLED)" not in view:
-        fail("0.7.7 prompt routing must honor the post-migration user preference")
+        fail("prompt routing must honor the post-migration user preference")
     for marker in (
         "contextModeEnabled.addListener(SWT.Selection",
         "store.setValue(PreferenceConstants.CONTEXT_MODE_ENABLED, contextModeEnabled.getSelection())",
         "contextModeEnabled.setSelection(store.getBoolean(PreferenceConstants.CONTEXT_MODE_ENABLED))",
     ):
         if marker not in preference:
-            fail(f"0.7.7 context-mode preference re-enable path is missing {marker}")
+            fail(f"context-mode preference re-enable path is missing {marker}")
     for forbidden in (
         "CONTEXT_MODE_FORCED_DISABLED",
         "contextModeEnabled.setEnabled(false)",
     ):
         if forbidden in constants or forbidden in preference:
-            fail(f"0.7.7 must not permanently lock context-mode after migration: {forbidden}")
+            fail(f"must not permanently lock context-mode after migration: {forbidden}")
     for marker in (
         "migration must disable a previously enabled context-mode setting",
         "a user must be able to re-enable context-mode after the one-time migration",
     ):
         if marker not in regression:
-            fail(f"0.7.7 context-mode migration regression is missing {marker}")
+            fail(f"context-mode migration regression is missing {marker}")
 
 
 def verify_078_latest_managed_runtime() -> None:
@@ -870,16 +870,16 @@ def verify_078_latest_managed_runtime() -> None:
         'is already up to date',
     ):
         if required not in installer:
-            fail(f"0.8.7 latest managed installer is missing {required}")
+            fail(f"latest managed installer is missing {required}")
     if "defaults.put(PreferenceConstants.MANAGED_VERSION, CodexReleaseInstaller.DEFAULT_VERSION)" not in initializer:
-        fail("0.8.7 managed runtime preference must default to latest")
+        fail("managed runtime preference must default to latest")
     for required in (
         "usesLatestManagedVersion()",
         "hasExecutableOverride()",
         'isLatestVersion(String version)',
     ):
         if required not in resolver:
-            fail(f"0.8.7 managed runtime resolver is missing {required}")
+            fail(f"managed runtime resolver is missing {required}")
     for required in (
         "refreshManagedRuntimeAtStartup()",
         "prepareLatestManagedRuntime()",
@@ -888,27 +888,27 @@ def verify_078_latest_managed_runtime() -> None:
         "latestRuntimeCheck",
     ):
         if required not in service:
-            fail(f"0.8.7 startup latest check is missing {required}")
+            fail(f"startup latest check is missing {required}")
     if "IStartup" not in startup or "refreshManagedRuntimeAtStartup()" not in startup:
-        fail("0.8.7 Eclipse startup hook does not trigger the latest managed-runtime check")
+        fail("Eclipse startup hook does not trigger the latest managed-runtime check")
     if 'point="org.eclipse.ui.startup"' not in plugin_xml or "CodexStartup" not in plugin_xml:
-        fail("0.8.7 UI plugin does not register the Eclipse startup hook")
+        fail("UI plugin does not register the Eclipse startup hook")
     for required in (
         'CodexExecutableResolver.isLatestVersion(requestedVersion)',
         '? "latest"',
         "normalizedManagedVersion",
     ):
         if required not in preference:
-            fail(f"0.8.7 Preferences does not preserve latest mode: {required}")
+            fail(f"Preferences does not preserve latest mode: {required}")
     if "0.163.0 or latest (default)" not in messages:
-        fail("0.8.7 managed runtime example must describe 0.163.0 and latest as the default")
+        fail("managed runtime example must describe 0.163.0 and latest as the default")
     for required in (
         "verifyLatestStartupUpdate",
         "latest must remain the configured preference",
         "startup update check",
     ):
         if required not in regression:
-            fail(f"0.8.7 latest startup regression is missing {required}")
+            fail(f"latest startup regression is missing {required}")
 
 
 
@@ -931,7 +931,7 @@ def verify_082_swt_threading_boundary() -> None:
         "The unavailable callback must not touch SWT",
     ):
         if required not in scheduler:
-            fail(f"0.8.7 SWT scheduler is missing {required}")
+            fail(f"SWT scheduler is missing {required}")
 
     for required in (
         "new SwtUiScheduler(uiDisplay, () -> !viewDisposed)",
@@ -942,7 +942,7 @@ def verify_082_swt_threading_boundary() -> None:
         "viewDisposed = true",
     ):
         if required not in view:
-            fail(f"0.8.7 CodexView SWT boundary is missing {required}")
+            fail(f"CodexView SWT boundary is missing {required}")
 
     for required in (
         "new SwtUiScheduler(parent.getDisplay(), () -> !pageDisposed)",
@@ -950,7 +950,7 @@ def verify_082_swt_threading_boundary() -> None:
         "pageDisposed = true",
     ):
         if required not in preference:
-            fail(f"0.8.7 Preferences SWT boundary is missing {required}")
+            fail(f"Preferences SWT boundary is missing {required}")
 
     for required in (
         "this.display = text.getDisplay()",
@@ -960,10 +960,10 @@ def verify_082_swt_threading_boundary() -> None:
         "private volatile boolean closed",
     ):
         if required not in renderer:
-            fail(f"0.8.7 renderer SWT boundary is missing {required}")
+            fail(f"renderer SWT boundary is missing {required}")
 
     if "Listener callbacks run on Codex transport/dispatcher threads" not in service:
-        fail("0.8.7 listener callback thread contract is missing")
+        fail("listener callback thread contract is missing")
 
     for required in (
         "timerRegistrationIsMarshalledToUiThread",
@@ -973,7 +973,7 @@ def verify_082_swt_threading_boundary() -> None:
         "timerExec invoked outside the UI thread",
     ):
         if required not in regression:
-            fail(f"0.8.7 SWT scheduler regression is missing {required}")
+            fail(f"SWT scheduler regression is missing {required}")
 
     for required in (
         "direct timerExec is forbidden",
@@ -981,7 +981,7 @@ def verify_082_swt_threading_boundary() -> None:
         "Display.getDefault is forbidden",
     ):
         if required not in static_audit:
-            fail(f"0.8.7 SWT static audit is missing {required}")
+            fail(f"SWT static audit is missing {required}")
 
 
 def verify_083_transcript_and_inline_input() -> None:
@@ -1021,9 +1021,9 @@ def verify_083_transcript_and_inline_input() -> None:
         "view.thinking.step.expand.tooltip",
     ):
         if required not in renderer:
-            fail(f"0.8.7 transcript renderer is missing {required}")
+            fail(f"transcript renderer is missing {required}")
     if "userDetachedFromTail" in renderer:
-        fail("0.8.7 automatic scrolling must be controlled only by Follow output")
+        fail("automatic scrolling must be controlled only by Follow output")
 
     for required in (
         "autoScrollButton",
@@ -1042,7 +1042,7 @@ def verify_083_transcript_and_inline_input() -> None:
         "turnActivity.detailProviderSnapshot()",
     ):
         if required not in view:
-            fail(f"0.8.7 Chat View is missing {required}")
+            fail(f"Chat View is missing {required}")
     native_start = view.index("    private void showInlineUserInput(")
     native_end = view.index("    private void completeInlineUserInput(", native_start)
     if "RequestUserInputDialog" in view[native_start:native_end]:
@@ -1052,9 +1052,9 @@ def verify_083_transcript_and_inline_input() -> None:
         fail("Explicit prose-reply dialogs must not block the Eclipse event loop")
 
     if "CHAT_AUTO_SCROLL" not in preferences:
-        fail("0.8.7 preference constants are missing CHAT_AUTO_SCROLL")
+        fail("preference constants are missing CHAT_AUTO_SCROLL")
     if "putBoolean(PreferenceConstants.CHAT_AUTO_SCROLL, true)" not in initializer:
-        fail("0.8.7 Follow output preference default is missing")
+        fail("Follow output preference default is missing")
 
     for required in (
         "extends Composite",
@@ -1072,9 +1072,9 @@ def verify_083_transcript_and_inline_input() -> None:
         "installKeyboardSupport",
     ):
         if required not in panel:
-            fail(f"0.8.7 step-based request input panel is missing {required}")
+            fail(f"step-based request input panel is missing {required}")
     if "ScrolledComposite" in panel:
-        fail("0.8.7 request input must render one step without an internal scrolling form")
+        fail("request input must render one step without an internal scrolling form")
     for required in (
         "shouldAutoAdvanceOption",
         "none of the above",
@@ -1082,7 +1082,7 @@ def verify_083_transcript_and_inline_input() -> None:
         "その他",
     ):
         if required not in support:
-            fail(f"0.8.7 request input auto-advance policy is missing {required}")
+            fail(f"request input auto-advance policy is missing {required}")
 
     for required in (
         "MAX_SUMMARY_SECTIONS = 256",
@@ -1098,7 +1098,7 @@ def verify_083_transcript_and_inline_input() -> None:
         '"{}".equals(normalized)',
     ):
         if required not in tracker:
-            fail(f"0.8.7 activity summary/detail boundary is missing {required}")
+            fail(f"activity summary/detail boundary is missing {required}")
 
     for required in (
         "view.autoScroll",
@@ -1114,7 +1114,7 @@ def verify_083_transcript_and_inline_input() -> None:
         "view.thinking.step.expand.tooltip",
     ):
         if required not in messages:
-            fail(f"0.8.7 UI messages are missing {required}")
+            fail(f"UI messages are missing {required}")
 
     for required in (
         "Follow output must remain the only automatic-scroll permission flag",
@@ -1124,7 +1124,7 @@ def verify_083_transcript_and_inline_input() -> None:
         "Expanded Thinking must initially render only a compact operation row",
     ):
         if required not in renderer_regression:
-            fail(f"0.8.7 renderer regression is missing {required}")
+            fail(f"renderer regression is missing {required}")
     for required in (
         "Structural empty arrays must not become visible Thinking rows",
         "A blank completion must preserve the streamed one-line summary",
@@ -1132,14 +1132,14 @@ def verify_083_transcript_and_inline_input() -> None:
         "Context-mode expansion must expose detail content distinct from the summary",
     ):
         if required not in tracker_regression:
-            fail(f"0.8.7 activity regression is missing {required}")
+            fail(f"activity regression is missing {required}")
     for required in (
         "A normal radio selection must advance to the next question",
         "NONE-style choices must stay on the current step",
         "Other must stay on the current step for free-form input",
     ):
         if required not in input_regression:
-            fail(f"0.8.7 request input regression is missing {required}")
+            fail(f"request input regression is missing {required}")
 
     for required in (
         "view.message.copy",
@@ -1148,7 +1148,7 @@ def verify_083_transcript_and_inline_input() -> None:
         "activity.working",
     ):
         if required not in messages:
-            fail(f"0.8.7 copy/working UI messages are missing {required}")
+            fail(f"copy/working UI messages are missing {required}")
     for required in (
         "isCopyableRole",
         "messageBlocks",
@@ -1158,25 +1158,25 @@ def verify_083_transcript_and_inline_input() -> None:
         "clipboard.dispose()",
     ):
         if required not in renderer:
-            fail(f"0.8.7 per-message clipboard support is missing {required}")
+            fail(f"per-message clipboard support is missing {required}")
     for required in (
         "ensureWorkingPlaceholder",
         "WORKING_PLACEHOLDER_KEY",
     ):
         if required not in tracker:
-            fail(f"0.8.7 silent-turn activity placeholder is missing {required}")
+            fail(f"silent-turn activity placeholder is missing {required}")
     for required in (
         "User prompts must expose a per-message copy action",
         "Codex answers must expose a per-message copy action",
     ):
         if required not in renderer_regression:
-            fail(f"0.8.7 copy action regression is missing {required}")
+            fail(f"copy action regression is missing {required}")
     for required in (
         "An otherwise silent turn must expose one bounded working placeholder",
         "The first real activity must replace, not accumulate beside, the placeholder",
     ):
         if required not in tracker_regression:
-            fail(f"0.8.7 working placeholder regression is missing {required}")
+            fail(f"working placeholder regression is missing {required}")
 
 
 def verify_060_changed_file_review() -> None:
@@ -1196,7 +1196,7 @@ def verify_060_changed_file_review() -> None:
         '"Changed files (" + reviews.size()',
     ):
         if marker not in view:
-            fail(f"0.7.7 changed-file review UI is missing {marker}")
+            fail(f"changed-file review UI is missing {marker}")
 
     for marker in (
         "record Review(",
@@ -1209,7 +1209,7 @@ def verify_060_changed_file_review() -> None:
         "MAX_COMPARE_BYTES",
     ):
         if marker not in support:
-            fail(f"0.7.7 file review support is missing {marker}")
+            fail(f"file review support is missing {marker}")
 
     if "setLeftEditable(false)" not in compare or "setRightEditable(false)" not in compare:
         fail("completed-file compare must remain read-only")
@@ -1217,7 +1217,7 @@ def verify_060_changed_file_review() -> None:
         fail("completed-file compare fallback must have a regression-tested reverse diff")
     for forbidden in ("Keep File", "Reject File", "Keep Hunk", "Reject Hunk"):
         if forbidden in view or forbidden in support:
-            fail(f"0.7.7 review UI must not add approval workflow: {forbidden}")
+            fail(f"review UI must not add approval workflow: {forbidden}")
 
 
 
@@ -1231,11 +1231,11 @@ def verify_061_weekly_rate_limit() -> None:
 
     for marker in ("RateLimitWindow", "RateLimitSnapshot", "RateLimitsReadResult", "windowDurationMins", "resetsAt"):
         if marker not in schema:
-            fail(f"0.7.7 rate-limit DTO projection is missing {marker}")
+            fail(f"rate-limit DTO projection is missing {marker}")
     if 'connection.request("account/rateLimits/read"' not in client:
-        fail("0.7.7 core client does not request account/rateLimits/read")
+        fail("core client does not request account/rateLimits/read")
     if "accountRateLimitsRead" not in service:
-        fail("0.7.7 UI service does not expose rate-limit reads")
+        fail("UI service does not expose rate-limit reads")
     for marker in (
         'weeklyLimitLabel.setVisible(false);',
         '"account/rateLimits/updated".equals(method)',
@@ -1246,12 +1246,12 @@ def verify_061_weekly_rate_limit() -> None:
         "RATE_LIMIT_RESET_FULL",
     ):
         if marker not in view:
-            fail(f"0.7.7 weekly rate-limit UI is missing {marker}")
+            fail(f"weekly rate-limit UI is missing {marker}")
     for marker in ("MIN_WEEKLY_WINDOW_MINUTES", "MAX_WEEKLY_WINDOW_MINUTES", "remainingPercent"):
         if marker not in support:
-            fail(f"0.7.7 weekly window selection is missing {marker}")
+            fail(f"weekly window selection is missing {marker}")
     if "RateLimitSupportTestMain" not in core_verify:
-        fail("0.7.7 weekly window selection lacks a core regression test")
+        fail("weekly window selection lacks a core regression test")
 
 
 def verify_062_slash_commands() -> None:
@@ -1278,7 +1278,7 @@ def verify_062_slash_commands() -> None:
         'case "status"',
     ):
         if marker not in view:
-            fail(f"0.7.7 slash command UI is missing {marker}")
+            fail(f"slash command UI is missing {marker}")
 
     for marker in (
         "static List<Command> suggestions",
@@ -1289,10 +1289,10 @@ def verify_062_slash_commands() -> None:
         "String completion()",
     ):
         if marker not in support:
-            fail(f"0.7.7 slash command catalog is missing {marker}")
+            fail(f"slash command catalog is missing {marker}")
 
     if 'SlashCommandSupport.suggestions("/")' not in test:
-        fail("0.7.7 slash command catalog lacks a / suggestion regression test")
+        fail("slash command catalog lacks a / suggestion regression test")
     if "verify-slash-commands.sh" not in verify_sh:
         fail("Unix verification does not run slash command tests")
     if "verify-slash-commands.ps1" not in verify_ps1:
@@ -1320,7 +1320,7 @@ def verify_064_eclipse_tool_reliability() -> None:
         "dynamicToolFailure",
     ):
         if marker not in view:
-            fail(f"0.7.7 Eclipse tool thread lifecycle fix is missing {marker}")
+            fail(f"Eclipse tool thread lifecycle fix is missing {marker}")
 
     for marker in (
         "configuredTools",
@@ -1331,7 +1331,7 @@ def verify_064_eclipse_tool_reliability() -> None:
         "GET_PROBLEMS",
     ):
         if marker not in registry:
-            fail(f"0.7.7 Eclipse tool registration model is missing {marker}")
+            fail(f"Eclipse tool registration model is missing {marker}")
 
     for marker in (
         "WorkspaceProblemsToolProvider",
@@ -1339,7 +1339,7 @@ def verify_064_eclipse_tool_reliability() -> None:
         "registerService(DynamicToolProvider.class",
     ):
         if marker not in activator:
-            fail(f"0.7.7 optional provider fallback is missing {marker}")
+            fail(f"optional provider fallback is missing {marker}")
 
     for marker in (
         "IMarker.PROBLEM",
@@ -1347,14 +1347,14 @@ def verify_064_eclipse_tool_reliability() -> None:
         "only get_problems and clean_project_build can run",
     ):
         if marker not in fallback:
-            fail(f"0.7.7 Problems-only provider is missing {marker}")
+            fail(f"Problems-only provider is missing {marker}")
 
     if "dependenciesTool.setSelection(true)" not in preference or "problemsTool.setSelection(true)" not in preference:
-        fail("0.7.7 master tool opt-in must select read-only defaults")
+        fail("master tool opt-in must select read-only defaults")
     if "master-only opt-in must enable the read-only defaults" not in registry_test:
-        fail("0.7.7 Eclipse tool registry regression test is incomplete")
+        fail("Eclipse tool registry regression test is incomplete")
     if "EclipseToolRegistryTestMain.java" not in verify_sh or "EclipseToolRegistryTestMain.java" not in verify_ps1:
-        fail("0.7.7 Eclipse tool registry test must run on Unix and Windows")
+        fail("Eclipse tool registry test must run on Unix and Windows")
 
 
 
@@ -1376,18 +1376,18 @@ def verify_066_windows_login_and_release_notes() -> None:
         "appServerCommands",
     ):
         if marker not in command_source:
-            fail(f"0.7.7 App Server launch fallback is missing {marker}")
+            fail(f"App Server launch fallback is missing {marker}")
 
     connection_source = read(
         "plugins/jp.updateit.editroom.mcchappy.core/src/jp/updateit/editroom/mcchappy/core/JsonRpcConnection.java")
     for marker in ("stderrTail", "App Server stderr:", "exitFailureMessage"):
         if marker not in connection_source:
-            fail(f"0.7.7 App Server exit diagnostics are missing {marker}")
+            fail(f"App Server exit diagnostics are missing {marker}")
 
     client_source = read(
         "plugins/jp.updateit.editroom.mcchappy.core/src/jp/updateit/editroom/mcchappy/core/CodexAppServerClient.java")
     if "loginChatGptDeviceCode" not in client_source or "chatgptDeviceCode" not in client_source:
-        fail("0.7.7 ChatGPT device-code login request is missing")
+        fail("ChatGPT device-code login request is missing")
 
     service_source = read(
         "plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/CodexUiService.java")
@@ -1398,7 +1398,7 @@ def verify_066_windows_login_and_release_notes() -> None:
         "standalone App Server executable cannot receive the filesystem permission profile",
     ):
         if marker not in service_source:
-            fail(f"0.7.7 Windows login fallback is missing {marker}")
+            fail(f"Windows login fallback is missing {marker}")
 
     preference_source = read(
         "plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/CodexPreferencePage.java")
@@ -1407,13 +1407,13 @@ def verify_066_windows_login_and_release_notes() -> None:
     for relative, source in (("preferences", preference_source), ("view", view_source)):
         for marker in ("verificationUrl()", "userCode()", "Program.launch"):
             if marker not in source:
-                fail(f"0.7.7 {relative} login UI is missing {marker}")
+                fail(f"{relative} login UI is missing {marker}")
 
     verify_core_sh = read("tools/verify-core.sh")
     verify_core_ps1 = read("tools/verify-core.ps1")
     for marker in ("JsonRpcExitDiagnosticsTestMain",):
         if marker not in verify_core_sh or marker not in verify_core_ps1:
-            fail("0.7.7 stderr diagnostic regression test must run on Unix and Windows")
+            fail("stderr diagnostic regression test must run on Unix and Windows")
 
 
 
@@ -1430,11 +1430,11 @@ def verify_067_context_mode_runner_validation() -> None:
         "Older preferences could accidentally retain the Codex executable",
     ):
         if marker not in runtime:
-            fail(f"0.7.7 context-mode runner validation is missing {marker}")
+            fail(f"context-mode runner validation is missing {marker}")
     if 'return new Launch(executable.toString(), List.of("--yes", packageName)' not in runtime:
-        fail("0.7.7 npx direct launch must retain --yes")
+        fail("npx direct launch must retain --yes")
     if 'return new Launch(executable.toString(), List.of(packageName)' not in runtime:
-        fail("0.7.7 bunx direct launch must not receive --yes")
+        fail("bunx direct launch must not receive --yes")
 
     regression = read("standalone/smoke/ContextModeRuntimeTestMain.java")
     for marker in (
@@ -1443,12 +1443,12 @@ def verify_067_context_mode_runner_validation() -> None:
         "codex.exe must be rejected instead of receiving --yes",
     ):
         if marker not in regression:
-            fail(f"0.7.7 context-mode regression test is missing {marker}")
+            fail(f"context-mode regression test is missing {marker}")
 
     verify_sh = read("tools/verify-ui-runtime.sh")
     verify_ps1 = read("tools/verify-ui-runtime.ps1")
     if "ContextModeRuntimeTestMain.java" not in verify_sh or "ContextModeRuntimeTestMain.java" not in verify_ps1:
-        fail("0.7.7 context-mode runner regression must run on Unix and Windows")
+        fail("context-mode runner regression must run on Unix and Windows")
 
 
 def verify_068_windows_context_mode_argument_isolation() -> None:
@@ -1464,7 +1464,7 @@ def verify_068_windows_context_mode_argument_isolation() -> None:
         "configOverridesForTest",
     ):
         if marker not in runtime:
-            fail(f"0.7.7 Windows Context-mode argument isolation is missing {marker}")
+            fail(f"Windows Context-mode argument isolation is missing {marker}")
 
     service = read(
         "plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/CodexUiService.java")
@@ -1474,7 +1474,7 @@ def verify_068_windows_context_mode_argument_isolation() -> None:
         "disabledContextMode",
     ):
         if marker not in service:
-            fail(f"0.7.7 optional Context-mode startup recovery is missing {marker}")
+            fail(f"optional Context-mode startup recovery is missing {marker}")
 
     regression = read("standalone/smoke/ContextModeRuntimeTestMain.java")
     for marker in (
@@ -1484,7 +1484,7 @@ def verify_068_windows_context_mode_argument_isolation() -> None:
         "npx-only --yes must never become a top-level Codex CLI argument",
     ):
         if marker not in regression:
-            fail(f"0.7.7 Windows Context-mode regression test is missing {marker}")
+            fail(f"Windows Context-mode regression test is missing {marker}")
 
 
 
@@ -1507,9 +1507,9 @@ def verify_069_turn_latency_and_hidden_new_thread() -> None:
         "lastTurnTiming",
     ):
         if marker not in view:
-            fail(f"0.7.7 latency/history UI is missing {marker}")
+            fail(f"latency/history UI is missing {marker}")
     if "logInfo" not in plugin or "IStatus.INFO" not in plugin:
-        fail("0.7.7 turn timing must be written to the Eclipse log at INFO")
+        fail("turn timing must be written to the Eclipse log at INFO")
     for marker in (
         "System::nanoTime",
         "LongSupplier",
@@ -1519,14 +1519,14 @@ def verify_069_turn_latency_and_hidden_new_thread() -> None:
         "turn started",
     ):
         if marker not in tracker:
-            fail(f"0.7.7 TurnLatencyTracker is missing {marker}")
+            fail(f"TurnLatencyTracker is missing {marker}")
     for forbidden in ("Thread.sleep", "ScheduledExecutor", "Timer"):
         if forbidden in tracker:
-            fail(f"0.7.7 latency diagnostics must not add blocking timing logic: {forbidden}")
+            fail(f"latency diagnostics must not add blocking timing logic: {forbidden}")
     if "first-output timing mismatch" not in regression or "10.00 s" not in regression:
-        fail("0.7.7 turn latency deterministic regression is incomplete")
+        fail("turn latency deterministic regression is incomplete")
     if "TurnLatencyTrackerTestMain.java" not in verify_sh or "TurnLatencyTrackerTestMain.java" not in verify_ps1:
-        fail("0.7.7 turn latency regression must run on Unix and Windows")
+        fail("turn latency regression must run on Unix and Windows")
 
 
 def verify_0610_history_default_and_tool_bootstrap() -> None:
@@ -1542,12 +1542,12 @@ def verify_0610_history_default_and_tool_bootstrap() -> None:
         'if (isThreadHistoryVisible())',
     ):
         if marker not in view:
-            fail(f"0.7.7 History-default-hidden behavior is missing {marker}")
+            fail(f"History-default-hidden behavior is missing {marker}")
 
     if "Bundle-ActivationPolicy: lazy" in manifest:
-        fail("0.7.7 service-only Eclipse tools bundle must not use lazy activation")
+        fail("service-only Eclipse tools bundle must not use lazy activation")
     if " org.eclipse.swt," not in manifest:
-        fail("0.7.7 Eclipse tools bundle must explicitly require org.eclipse.swt")
+        fail("Eclipse tools bundle must explicitly require org.eclipse.swt")
 
     for marker in (
         "TOOLS_BUNDLE",
@@ -1560,10 +1560,10 @@ def verify_0610_history_default_and_tool_bootstrap() -> None:
         "ownsProvider",
     ):
         if marker not in support and marker not in activator:
-            fail(f"0.7.7 Eclipse tool provider recovery is missing {marker}")
+            fail(f"Eclipse tool provider recovery is missing {marker}")
 
     if "provider recovered directly" not in support:
-        fail("0.7.7 provider diagnostics must report a direct recovery")
+        fail("provider diagnostics must report a direct recovery")
 
 
 def verify_070_language_tooltip_and_plan_handoff() -> None:
@@ -1586,9 +1586,9 @@ def verify_070_language_tooltip_and_plan_handoff() -> None:
         "UI_LANGUAGE_JAPANESE",
     ):
         if marker not in constants or marker not in language:
-            fail(f"0.7.7 UI language support is missing {marker}")
+            fail(f"UI language support is missing {marker}")
     if "PreferenceConstants.UI_LANGUAGE_SYSTEM" not in initializer:
-        fail("0.7.7 system-default UI language is not configured as the default")
+        fail("system-default UI language is not configured as the default")
     for marker in (
         "preference.language.system",
         "preference.language.english",
@@ -1596,7 +1596,7 @@ def verify_070_language_tooltip_and_plan_handoff() -> None:
         "previewLanguage(selectedUiLanguage())",
     ):
         if marker not in preference:
-            fail(f"0.7.7 UI language selector is missing {marker}")
+            fail(f"UI language selector is missing {marker}")
 
     def keys(text: str) -> set[str]:
         result: set[str] = set()
@@ -1611,7 +1611,7 @@ def verify_070_language_tooltip_and_plan_handoff() -> None:
     if english_keys != japanese_keys:
         missing_ja = sorted(english_keys - japanese_keys)
         missing_en = sorted(japanese_keys - english_keys)
-        fail(f"0.7.7 message bundle mismatch; missing ja={missing_ja}, missing en={missing_en}")
+        fail(f"message bundle mismatch; missing ja={missing_ja}, missing en={missing_en}")
     if any(ord(ch) > 127 for ch in messages_ja):
         fail("messages_ja.properties must remain ASCII with Unicode escapes")
     for marker in (
@@ -1621,7 +1621,7 @@ def verify_070_language_tooltip_and_plan_handoff() -> None:
         "plan.confirm.none=Do nothing",
     ):
         if marker not in messages:
-            fail(f"0.7.7 localized UI messages are missing {marker}")
+            fail(f"localized UI messages are missing {marker}")
 
     for marker in (
         "new ToolTip(modeCombo.getShell()",
@@ -1630,7 +1630,7 @@ def verify_070_language_tooltip_and_plan_handoff() -> None:
         "modeToolTip.setVisible(true)",
     ):
         if marker not in view:
-            fail(f"0.7.7 reliable Agent/Plan hover tooltip is missing {marker}")
+            fail(f"reliable Agent/Plan hover tooltip is missing {marker}")
 
     for marker in (
         '"plan".equals(completedMode)',
@@ -1641,17 +1641,17 @@ def verify_070_language_tooltip_and_plan_handoff() -> None:
         "PlanHandoff.newContextInstruction(plan)",
     ):
         if marker not in view:
-            fail(f"0.7.7 Plan completion handoff is missing {marker}")
+            fail(f"Plan completion handoff is missing {marker}")
     for marker in ("SAME_CONTEXT", "NEW_CONTEXT", "DO_NOTHING"):
         if marker not in dialog:
-            fail(f"0.7.7 Plan decision dialog is missing {marker}")
+            fail(f"Plan decision dialog is missing {marker}")
     for marker in ("<proposed_plan>", "<approved_plan>", "normalizePlan"):
         if marker not in handoff:
-            fail(f"0.7.7 Plan handoff implementation is missing {marker}")
+            fail(f"Plan handoff implementation is missing {marker}")
     if "PLAN HANDOFF TEST PASSED" not in handoff_test:
-        fail("0.7.7 Plan handoff regression test is incomplete")
+        fail("Plan handoff regression test is incomplete")
     if "PlanHandoffTestMain.java" not in verify_sh or "PlanHandoffTestMain.java" not in verify_ps1:
-        fail("0.7.7 Plan handoff regression must run on Unix and Windows")
+        fail("Plan handoff regression must run on Unix and Windows")
 
 
 
@@ -1672,7 +1672,7 @@ def verify_071_connection_and_collapsed_activity() -> None:
         "if (connecting != attempt)",
     ):
         if marker not in service:
-            fail(f"0.7.7 connection lifecycle hardening is missing {marker}")
+            fail(f"connection lifecycle hardening is missing {marker}")
     for marker in (
         "startTurnPresentation(compact ? selectedMode() : mode)",
         "completeTurnPresentation(completedMillis)",
@@ -1683,7 +1683,7 @@ def verify_071_connection_and_collapsed_activity() -> None:
         '"commentary".equals(phase)',
     ):
         if marker not in view:
-            fail(f"0.7.7 collapsed activity integration is missing {marker}")
+            fail(f"collapsed activity integration is missing {marker}")
     for marker in (
         "renderTurns",
         "beginActivity",
@@ -1694,7 +1694,7 @@ def verify_071_connection_and_collapsed_activity() -> None:
         'UiMessages.text("view.thinking")',
     ):
         if marker not in renderer:
-            fail(f"0.7.7 collapsed transcript renderer is missing {marker}")
+            fail(f"collapsed transcript renderer is missing {marker}")
     for marker in (
         "record TurnTranscript",
         '"commentary".equals(phase)',
@@ -1702,7 +1702,7 @@ def verify_071_connection_and_collapsed_activity() -> None:
         'case "dynamicToolCall"',
     ):
         if marker not in formatter:
-            fail(f"0.7.7 historical activity projection is missing {marker}")
+            fail(f"historical activity projection is missing {marker}")
     for marker in (
         "view.thinking=Thinking...",
         "activity.reasoning=",
@@ -1710,16 +1710,16 @@ def verify_071_connection_and_collapsed_activity() -> None:
         "activity.mcp=",
     ):
         if marker not in messages:
-            fail(f"0.7.7 activity localization is missing {marker}")
+            fail(f"activity localization is missing {marker}")
     for marker in (
         "ProjectScopeReconnectTestMain.java",
         "TurnActivityTrackerTestMain.java",
         "TurnTimingStoreTestMain.java",
     ):
         if marker not in ui_verify:
-            fail(f"0.7.7 UI regression verification is missing {marker}")
+            fail(f"UI regression verification is missing {marker}")
     if "ChatTranscriptRendererTestMain" not in chat_verify:
-        fail("0.7.7 elapsed-label renderer test is missing")
+        fail("elapsed-label renderer test is missing")
 
 
 
@@ -1743,7 +1743,7 @@ def verify_072_request_input_and_default_mode() -> None:
         'record Request(',
     ):
         if marker not in support:
-            fail(f"0.7.7 request_user_input protocol support is missing {marker}")
+            fail(f"request_user_input protocol support is missing {marker}")
     for marker in (
         "extends TitleAreaDialog",
         "SWT.RADIO",
@@ -1752,7 +1752,7 @@ def verify_072_request_input_and_default_mode() -> None:
         "answerValues()",
     ):
         if marker not in dialog:
-            fail(f"0.7.7 request_user_input dialog is missing {marker}")
+            fail(f"request_user_input dialog is missing {marker}")
     for marker in (
         "RequestUserInputSupport.handles(request.method())",
         "showInlineUserInput(inputRequest, result, requestIdKey(request.id()),",
@@ -1760,14 +1760,14 @@ def verify_072_request_input_and_default_mode() -> None:
         "RequestUserInputSupport.emptyResponse()",
     ):
         if marker not in view:
-            fail(f"0.7.7+ request_user_input dispatch is missing {marker}")
+            fail(f"request_user_input dispatch is missing {marker}")
     for marker in (
         "requestInput.title=Codex needs input",
         "requestInput.submit=Submit answers",
         "requestInput.cancel=Continue without answering",
     ):
         if marker not in messages:
-            fail(f"0.7.7 request_user_input localization is missing {marker}")
+            fail(f"request_user_input localization is missing {marker}")
 
     for marker in (
         '"default".equals(normalizedMode)',
@@ -1775,7 +1775,7 @@ def verify_072_request_input_and_default_mode() -> None:
         'serviceTierForTurn',
     ):
         if marker not in client:
-            fail(f"0.7.7 Agent/Default collaboration reset is missing {marker}")
+            fail(f"Agent/Default collaboration reset is missing {marker}")
     for marker in (
         '"item/tool/requestUserInput"',
         '"PostgreSQL/Oracle compatible"',
@@ -1783,7 +1783,7 @@ def verify_072_request_input_and_default_mode() -> None:
         'Codex built-in collaboration instructions must be selected with null',
     ):
         if marker not in mock:
-            fail(f"0.7.7 mock App Server regression is missing {marker}")
+            fail(f"mock App Server regression is missing {marker}")
     for marker in (
         "requestUserInputSeen",
         "user input smoke",
@@ -1791,12 +1791,12 @@ def verify_072_request_input_and_default_mode() -> None:
         "Default collaboration mode did not clear stale Plan behavior",
     ):
         if marker not in smoke:
-            fail(f"0.7.7 App Server smoke regression is missing {marker}")
+            fail(f"App Server smoke regression is missing {marker}")
     if "REQUEST USER INPUT SUPPORT TEST PASSED" not in support_test:
-        fail("0.7.7 request_user_input support regression is incomplete")
+        fail("request_user_input support regression is incomplete")
     for script in (verify_sh, verify_ps1):
         if "RequestUserInputSupportTestMain.java" not in script:
-            fail("0.7.7 request_user_input regression must run on Unix and Windows")
+            fail("request_user_input regression must run on Unix and Windows")
 
 def verify_074_history_resume_and_model_restore() -> None:
     client = read("plugins/jp.updateit.editroom.mcchappy.core/src/jp/updateit/editroom/mcchappy/core/CodexAppServerClient.java")
@@ -1822,23 +1822,23 @@ def verify_074_history_resume_and_model_restore() -> None:
         "ThreadSession::fromMap",
     ):
         if required not in client:
-            fail(f"0.7.7 full thread resume is missing {required}")
+            fail(f"full thread resume is missing {required}")
     if ".exceptionally(error -> session)" in client:
-        fail("0.7.7 must not silently continue with an incomplete resumed thread")
+        fail("must not silently continue with an incomplete resumed thread")
     for required in (
         "record ThreadSession",
         'firstString(safe, thread, "model", "modelId", "model_id")',
         'firstString(safe, thread, "reasoningEffort", "reasoning_effort")',
     ):
         if required not in session:
-            fail(f"0.7.7 thread session projection is missing {required}")
+            fail(f"thread session projection is missing {required}")
     for required in (
         "String model,",
         "String reasoningEffort)",
         'JsonValues.string(thread.get("model"))',
     ):
         if required not in history:
-            fail(f"0.7.7 history model projection is missing {required}")
+            fail(f"history model projection is missing {required}")
     for required in (
         "ThreadSettingsStore threadSettingsStore",
         "service.readThreadWindow(requestedThreadId)",
@@ -1851,13 +1851,13 @@ def verify_074_history_resume_and_model_restore() -> None:
         "view.history.model",
     ):
         if required not in view:
-            fail(f"0.7.7 history resume UI is missing {required}")
+            fail(f"history resume UI is missing {required}")
     for forbidden in (
         "service.resumeThread(entry.id(), selectedModel()",
         "configured.isEmpty() && desiredSignature.equals(threadToolSignature)",
     ):
         if forbidden in view:
-            fail(f"0.7.7 history resume regression remains: {forbidden}")
+            fail(f"history resume regression remains: {forbidden}")
     for required in (
         'List.of("sessions", "archived_sessions")',
         '"response_item"',
@@ -1866,14 +1866,14 @@ def verify_074_history_resume_and_model_restore() -> None:
         'System.getenv("CODEX_HOME")',
     ):
         if required not in recovery:
-            fail(f"0.7.7 legacy rollout recovery is missing {required}")
+            fail(f"legacy rollout recovery is missing {required}")
     for required in (
         "<resumed_plan_context>",
         "<current_user_request>",
         "Agent/Default mode",
     ):
         if required not in handoff:
-            fail(f"0.7.7 resumed Plan handoff is missing {required}")
+            fail(f"resumed Plan handoff is missing {required}")
     for required in (
         '"thr_paginated_plan"',
         '"thread/items/list"',
@@ -1881,11 +1881,11 @@ def verify_074_history_resume_and_model_restore() -> None:
         'params.get("excludeTurns") is not True',
     ):
         if required not in mock:
-            fail(f"0.7.7 paginated history mock is missing {required}")
+            fail(f"paginated history mock is missing {required}")
     if "MAX_ENTRIES = 2_000" not in settings or "thread-settings.properties" not in view:
-        fail("0.7.7 thread model settings persistence is incomplete")
+        fail("thread model settings persistence is incomplete")
     if "THREAD SETTINGS STORE TEST PASSED" not in store_test:
-        fail("0.7.7 thread settings persistence regression is incomplete")
+        fail("thread settings persistence regression is incomplete")
     for required in (
         '"history-model".equals(historicalSession.model())',
         "Preserve this plan when the thread is resumed",
@@ -1896,9 +1896,9 @@ def verify_074_history_resume_and_model_restore() -> None:
         'Boolean.TRUE.equals(recovered.raw().get("historyRecovered"))',
     ):
         if required not in smoke:
-            fail(f"0.7.7 history resume smoke test is missing {required}")
+            fail(f"history resume smoke test is missing {required}")
     if "view.history.model=Model" not in messages:
-        fail("0.7.7 History model column is not localized")
+        fail("History model column is not localized")
     for required in (
         '"item/commandExecution/outputDelta"',
         '"item/reasoning/textDelta"',
@@ -1913,7 +1913,7 @@ def verify_074_history_resume_and_model_restore() -> None:
         'historyWindowTurnLimit',
     ):
         if required not in client + view:
-            fail(f"0.8.7 App Server upstream alignment is missing {required}")
+            fail(f"App Server upstream alignment is missing {required}")
 
 
 def verify_075_transcript_file_links() -> None:
@@ -1934,7 +1934,7 @@ def verify_075_transcript_file_links() -> None:
         "List<FileLink> fileLinks",
     ):
         if required not in markdown:
-            fail(f"0.7.7 transcript file-link projection is missing {required}")
+            fail(f"transcript file-link projection is missing {required}")
     for required in (
         "Consumer<FileLink> fileLinkHandler",
         "hasOpenModifier",
@@ -1944,7 +1944,7 @@ def verify_075_transcript_file_links() -> None:
         "updateFileLinkOffsets",
     ):
         if required not in renderer:
-            fail(f"0.7.7 transcript file-link renderer is missing {required}")
+            fail(f"transcript file-link renderer is missing {required}")
     for required in (
         "this::openTranscriptFile",
         "parseTranscriptLocation",
@@ -1955,9 +1955,9 @@ def verify_075_transcript_file_links() -> None:
         "IDE.openEditorOnFileStore",
     ):
         if required not in view:
-            fail(f"0.7.7 Eclipse editor file-link integration is missing {required}")
+            fail(f"Eclipse editor file-link integration is missing {required}")
     if "org.eclipse.ui.workbench.texteditor" not in manifest:
-        fail("0.7.7 UI manifest must require org.eclipse.ui.workbench.texteditor")
+        fail("UI manifest must require org.eclipse.ui.workbench.texteditor")
     for key in (
         "view.fileLink.tooltip=",
         "view.fileLink.notFound.title=",
@@ -1965,7 +1965,7 @@ def verify_075_transcript_file_links() -> None:
         "view.fileLink.opened=",
     ):
         if key not in messages or key not in messages_ja:
-            fail(f"0.7.7 file-link localization is missing {key}")
+            fail(f"file-link localization is missing {key}")
     for required in (
         "windowsLink",
         "macReference",
@@ -1975,7 +1975,7 @@ def verify_075_transcript_file_links() -> None:
         "rawWebUrl",
     ):
         if required not in smoke:
-            fail(f"0.7.7 file-link regression test is missing {required}")
+            fail(f"file-link regression test is missing {required}")
     for required in (
         "CURSOR_HAND",
         "UNDERLINE_LINK",
@@ -1983,7 +1983,7 @@ def verify_075_transcript_file_links() -> None:
         "view.fileLink.tooltip",
     ):
         if required not in renderer_verify:
-            fail(f"0.7.7 renderer verification stub is missing {required}")
+            fail(f"renderer verification stub is missing {required}")
 
 
 
@@ -2003,7 +2003,7 @@ def verify_090_workspace_file_open_policy() -> None:
         "Unable to open linked workspace file; retrying as a file store",
     ):
         if required not in view:
-            fail(f"0.11.3 transcript file opener is missing {required}")
+            fail(f"transcript file opener is missing {required}")
     for required in (
         '"file".equalsIgnoreCase(location.getScheme())',
         "Files.isRegularFile(mappedPath)",
@@ -2011,7 +2011,7 @@ def verify_090_workspace_file_open_policy() -> None:
         "catch (IOException | RuntimeException ignored)",
     ):
         if required not in policy:
-            fail(f"0.11.3 workspace file open policy is missing {required}")
+            fail(f"workspace file open policy is missing {required}")
     for required in (
         "inaccessible workspace resources must be rejected",
         "workspace resources without a location URI must be rejected",
@@ -2020,10 +2020,10 @@ def verify_090_workspace_file_open_policy() -> None:
         "missing physical files must be rejected",
     ):
         if required not in smoke:
-            fail(f"0.11.3 workspace file open regression test is missing {required}")
+            fail(f"workspace file open regression test is missing {required}")
     for verifier in (verify_sh, verify_ps1):
         if "WorkspaceFileOpenPolicy.java" not in verifier or "WorkspaceFileOpenPolicyTestMain.java" not in verifier:
-            fail("0.11.3 workspace file open policy must be compiled by UI verification scripts")
+            fail("workspace file open policy must be compiled by UI verification scripts")
 
 def verify_zero_network_installer_sources() -> None:
     required = (
@@ -2097,8 +2097,8 @@ def verify_wrapper() -> None:
         if marker not in attrs:
             fail(f'Git checkout EOL rule is missing: {marker}')
 
-    # LF-only .cmd files are not safe as Windows batch entry points. This was
-    # shipped in v0.12.0 and caused CMD to misparse Maven's -B argument.
+    # LF-only .cmd files are not safe as Windows batch entry points. They
+    # cause CMD to misparse Maven's -B argument.
     for path in sorted(ROOT.rglob('*')):
         if not path.is_file() or path.suffix.lower() not in ('.cmd', '.bat'):
             continue
@@ -2119,7 +2119,7 @@ def verify_087_filesystem_access_policy() -> None:
     security = read("plugins/jp.updateit.editroom.mcchappy.tools.eclipse/src/jp/updateit/editroom/mcchappy/tools/eclipse/WorkspaceResourceSecurity.java")
     providers = read("plugins/jp.updateit.editroom.mcchappy.tools.eclipse/src/jp/updateit/editroom/mcchappy/tools/eclipse/JdtEclipseToolProvider.java") + read(
         "plugins/jp.updateit.editroom.mcchappy.tools.eclipse/src/jp/updateit/editroom/mcchappy/tools/eclipse/WorkspaceProblemsToolProvider.java")
-    audit = read("docs/FILESYSTEM_ACCESS_POLICY_0.8.7.md")
+    audit = read("docs/FILESYSTEM_ACCESS_POLICY.md")
     verifier = read("tools/verify-filesystem-access-policy.py")
 
     for required in (
@@ -2129,7 +2129,7 @@ def verify_087_filesystem_access_policy() -> None:
         "store.contains(PreferenceConstants.ALLOW_OUTSIDE_WORKSPACE_READS)",
     ):
         if required not in constants + initializer + preferences + workspace_scope:
-            fail(f"0.8.7 external-read preference is missing {required}")
+            fail(f"external-read preference is missing {required}")
     for required in (
         "allowsRead(Path candidate)",
         "allowsWrite(Path candidate)",
@@ -2139,10 +2139,10 @@ def verify_087_filesystem_access_policy() -> None:
         "Never create, modify, delete",
     ):
         if required not in scope:
-            fail(f"0.8.7 split filesystem scope is missing {required}")
+            fail(f"split filesystem scope is missing {required}")
     for forbidden in ("FALLBACK_PERMISSION_PROFILE", "compatibility permissions"):
         if forbidden in scope + service:
-            fail(f"0.8.7 broad permission fallback remains: {forbidden}")
+            fail(f"broad permission fallback remains: {forbidden}")
     for required in (
         "allowsRead",
         "allowsWrite",
@@ -2151,7 +2151,7 @@ def verify_087_filesystem_access_policy() -> None:
         "__codexPathWritable",
     ):
         if required not in view:
-            fail(f"0.8.7 UI scope routing is missing {required}")
+            fail(f"UI scope routing is missing {required}")
     for required in (
         "requireReadableOpenProject",
         "requireWritableInsideOpenProject",
@@ -2159,7 +2159,7 @@ def verify_087_filesystem_access_policy() -> None:
         "requireSelectedProjectWrite",
     ):
         if required not in security + providers:
-            fail(f"0.8.7 Eclipse tool boundary is missing {required}")
+            fail(f"Eclipse tool boundary is missing {required}")
     for required in (
         "外部読み取りON（既定）",
         "workspace外",
@@ -2168,9 +2168,9 @@ def verify_087_filesystem_access_policy() -> None:
         "書き込み",
     ):
         if required not in audit:
-            fail(f"0.8.7 filesystem policy documentation is missing {required}")
+            fail(f"filesystem policy documentation is missing {required}")
     if "FILESYSTEM ACCESS POLICY VALIDATION PASSED" not in verifier:
-        fail("0.8.7 filesystem policy verifier is missing")
+        fail("filesystem policy verifier is missing")
 
 
 def verify_turn_chronology() -> None:
@@ -2316,23 +2316,23 @@ def verify_0101_execution_settings() -> None:
         "updateEffortCombo(previousEffort, explicitModelDefault, false)",
     ):
         if required not in view:
-            fail(f"0.11.3 execution settings implementation is missing {required}")
+            fail(f"execution settings implementation is missing {required}")
     for forbidden in (
         "String effectiveModel = firstNonBlank(session.model(), model)",
         "String effectiveEffort = firstNonBlank(session.reasoningEffort(), effort)",
         "ui(() -> applyThreadSettings(effectiveModel, effectiveEffort))",
     ):
         if forbidden in view:
-            fail(f"0.11.3 still allows thread handshake settings to overwrite UI selection: {forbidden}")
+            fail(f"still allows thread handshake settings to overwrite UI selection: {forbidden}")
     for required in (
         "String threadId, String modelOverride, ProjectScope projectScope",
         "client.resumeThreadSession(",
         "threadId, modelOverride, effectiveProjectScope(projectScope)",
     ):
         if required not in service:
-            fail(f"0.11.3 UI service resume override is missing {required}")
+            fail(f"UI service resume override is missing {required}")
     if "service.resumeThreadSession(" not in reconnect_smoke or '"history-model"' not in reconnect_smoke:
-        fail("0.11.3 UI service resume override regression test is missing")
+        fail("UI service resume override regression test is missing")
 
     for required in (
         "return requested;",
@@ -2341,14 +2341,14 @@ def verify_0101_execution_settings() -> None:
         "allowUnknownHistoricalEffort",
     ):
         if required not in policy:
-            fail(f"0.11.3 execution settings policy is missing {required}")
+            fail(f"execution settings policy is missing {required}")
     for required in (
         "thread handshake replaced the user-selected model",
         "explicit model-default effort must remain Default",
         "unsupported effort must fall back to the selected model default",
     ):
         if required not in smoke:
-            fail(f"0.11.3 execution settings regression test is missing {required}")
+            fail(f"execution settings regression test is missing {required}")
 
     preferences = read("plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/PreferenceConstants.java")
     initializer = read("plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/CodexPreferenceInitializer.java")
@@ -2360,7 +2360,7 @@ def verify_0101_execution_settings() -> None:
         'store.setValue(PreferenceConstants.FAST_MODE_ENABLED, fastModeEnabled.getSelection())',
     ):
         if required not in preferences + initializer + preference_page:
-            fail(f"0.11.3 Fast mode preference regression is missing {required}")
+            fail(f"Fast mode preference regression is missing {required}")
     for required in (
         'fastModeButton = new Button(composerSettings, SWT.CHECK)',
         'setFastModeEnabled(fastModeButton.getSelection(), true, true)',
@@ -2369,7 +2369,7 @@ def verify_0101_execution_settings() -> None:
         'setFastModeEnabled(false, true, true)',
     ):
         if required not in view:
-            fail(f"0.11.3 Fast mode View regression is missing {required}")
+            fail(f"Fast mode View regression is missing {required}")
     if 'serviceTierOverride = "default"' in view:
         fail("Fast mode OFF must preserve the UI-null state rather than persisting a sticky tier")
     core = read("plugins/jp.updateit.editroom.mcchappy.core/src/jp/updateit/editroom/mcchappy/core/CodexAppServerClient.java")
@@ -2377,7 +2377,7 @@ def verify_0101_execution_settings() -> None:
                      'startTurnWithTierCompatibility', 'isUnsupportedParameter',
                      'java.util.Collections.reverse(chronologicalItems)'):
         if required not in core:
-            fail(f"0.15.6 per-turn Fast / paged history compatibility missing {required}")
+            fail(f"per-turn Fast / paged history compatibility missing {required}")
 
 
 def verify_0113_history_scope() -> None:
@@ -2390,7 +2390,7 @@ def verify_0113_history_scope() -> None:
     if "resumeThreadSession(" in method:
         fail("history navigation must never resume a thread")
     if not (ROOT / "tools/verify-history-thread-compile.py").is_file():
-        fail("0.11.3 isolated semantic compilation verifier is missing")
+        fail("isolated semantic compilation verifier is missing")
 
 
 JAVA_NON_CODE = re.compile(

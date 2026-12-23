@@ -12,7 +12,7 @@ if not SOURCES:
     raise SystemExit("No Java sources found")
 
 # javac's parser-only pass below suppresses missing external Eclipse symbols;
-# catch the missing JDK HashSet import that broke the 0.14.0 Tycho UI compile.
+# catch the missing JDK HashSet import that broke the Tycho UI compile.
 for source in SOURCES:
     code = source.read_text(encoding="utf-8")
     has_hashset_usage = re.search(r"(?<![\w.])\b(?:new\s+)?HashSet\s*<", code)

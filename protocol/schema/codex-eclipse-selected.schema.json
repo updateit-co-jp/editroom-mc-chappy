@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$comment": "SPDX-License-Identifier: Apache-2.0. Adapted Codex App Server protocol projection; see NOTICE.",
-  "title": "Codex App Server DTO subset used by Codex for Eclipse",
+  "title": "Codex App Server DTO subset used by MC-Chappy",
   "description": "Stable Java DTO projection. It is validated against the version-specific schema emitted by Codex before DTO generation.",
   "definitions": {
     "AccountInfo": {

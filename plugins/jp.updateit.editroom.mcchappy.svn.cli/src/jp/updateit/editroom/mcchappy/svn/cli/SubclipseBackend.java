@@ -9,6 +9,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.eclipse.core.runtime.Platform;
 import org.osgi.framework.Bundle;
+import jp.updateit.editroom.mcchappy.core.PathSecurity;
 import jp.updateit.editroom.mcchappy.core.svn.*;
 import jp.updateit.editroom.mcchappy.core.svn.SvnResult.*;
 
@@ -152,7 +153,7 @@ public final class SubclipseBackend implements SvnBackend {
             List<StatusEntry> out = new ArrayList<>();
             for (Object row : array(call(c.adapter, "getStatus", file, depth.equals("infinity"), r.verbose(), r.showUpdates(), true, r.noIgnore(), null))) {
                 context.checkActive(); File target = (File) call(row, "getFile");
-                if (!atDepth(file.toPath(), target.toPath(), depth, string(row, "getNodeKind").equals("dir"))) continue;
+                if (!atDepth(file.toPath(), target.toPath(), depth, nodeKind(row).equals("dir"))) continue;
                 out.add(new StatusEntry(target.toPath().toString(), status(string(row, "getTextStatus")), status(string(row, "getPropStatus")),
                         (Boolean) call(row, "isWcLocked"), (Boolean) call(row, "isSwitched"),
                         (Boolean) call(row, "isFileExternal") || string(row, "getTextStatus").equals("external"),
@@ -172,7 +173,7 @@ public final class SubclipseBackend implements SvnBackend {
             List<InfoEntry> out = new ArrayList<>();
             for (Object row : array(call(c.adapter, "getInfo", file, !depth.equals("empty")))) {
                 context.checkActive(); File target = (File) call(row, "getFile");
-                if (atDepth(file.toPath(), target.toPath(), depth, string(row, "getNodeKind").equals("dir"))) out.add(info(row, target));
+                if (atDepth(file.toPath(), target.toPath(), depth, nodeKind(row).equals("dir"))) out.add(info(row, target));
             }
             return new InfoResult(List.copyOf(out));
         }
@@ -180,7 +181,7 @@ public final class SubclipseBackend implements SvnBackend {
             String depth = r.depth() == null ? "immediates" : r.depth(); List<ListEntry> out = new ArrayList<>();
             if (depth.equals("empty")) return new ListResult(List.of());
             for (Object row : array(call(c.adapter, "getList", remote == null ? file : remote, c.rev(r.revision(), "HEAD"), remote == null ? c.rev(null, "BASE") : peg, depth.equals("infinity")))) {
-                context.checkActive(); String kind = string(row, "getNodeKind");
+                context.checkActive(); String kind = nodeKind(row);
                 if (depth.equals("files") && kind.equals("dir")) continue;
                 out.add(new ListEntry(string(row, "getPath"), kind, ((Number) call(row, "getSize")).longValue(),
                         revision(call(row, "getLastChangedRevision")), string(row, "getLastCommitAuthor"), date(call(row, "getLastChangedDate"))));
@@ -231,7 +232,7 @@ public final class SubclipseBackend implements SvnBackend {
 
     private static InfoEntry repositoryInfoEntry(Object row, String target) throws Exception {
         return new InfoEntry(target, string(row, "getUrlString"), string(row, "getRepository"), string(row, "getUuid"),
-                number(call(row, "getRevision")), string(row, "getNodeKind"), revision(call(row, "getLastChangedRevision")),
+                number(call(row, "getRevision")), nodeKind(row), revision(call(row, "getLastChangedRevision")),
                 string(row, "getLastCommitAuthor"), date(call(row, "getLastChangedDate")), null);
     }
     private static InfoResult repositoryInfo(Client c, Object target, Object peg, SvnRequest r, SvnExecutionContext context) throws Exception {
@@ -239,12 +240,12 @@ public final class SubclipseBackend implements SvnBackend {
         Object rev = c.rev(r.revision(), "HEAD"), root = call(c.adapter, "getInfo", target, rev, peg);
         String base = string(root, "getUrlString");
         List<InfoEntry> out = new ArrayList<>(); out.add(repositoryInfoEntry(root, base));
-        if (!depth.equals("empty") && string(root, "getNodeKind").equals("dir")) {
+        if (!depth.equals("empty") && nodeKind(root).equals("dir")) {
             Object[] entries = array(call(c.adapter, "getList", target, rev, peg, depth.equals("infinity")));
             if (entries.length > 2000) throw new SvnToolException("SVN info exceeds the entry limit");
             for (Object entry : entries) {
                 context.checkActive(); String relative = string(entry, "getPath");
-                if (relative.isEmpty() || relative.equals(".") || depth.equals("files") && string(entry, "getNodeKind").equals("dir")) continue;
+                if (relative.isEmpty() || relative.equals(".") || depth.equals("files") && nodeKind(entry).equals("dir")) continue;
                 String url = SvnRepositoryTarget.child(base, relative);
                 out.add(repositoryInfoEntry(call(c.adapter, "getInfo", c.url(url), rev, rev), url));
             }
@@ -267,7 +268,7 @@ public final class SubclipseBackend implements SvnBackend {
             if (!path.equals(basePath)) {
                 String rest = path.substring((basePath.endsWith("/") ? basePath.length() - 1 : basePath.length()) + 1);
                 if (depth.equals("empty") || !depth.equals("infinity") && rest.contains("/")) continue;
-                if (depth.equals("files") && string(call(c.adapter, "getInfo", c.url(url), rev, peg), "getNodeKind").equals("dir")) continue;
+                if (depth.equals("files") && nodeKind(call(c.adapter, "getInfo", c.url(url), rev, peg)).equals("dir")) continue;
             }
             out.add(new PropEntry(url, name, r.withValues() || r.operation() == SvnOperation.PROPGET ? string(property, "getValue") : null));
         }
@@ -280,7 +281,7 @@ public final class SubclipseBackend implements SvnBackend {
         Object[] changes = array(call(c.adapter, "diffSummarize", target, peg, from, to, c.infinityDepth(), false));
         if (changes.length > 2000) throw new SvnToolException("SVN diff exceeds the entry limit");
         List<SummaryItem> summary = new ArrayList<>(); StringBuilder patch = new StringBuilder();
-        boolean fileTarget = string(call(c.adapter, "getInfo", target, peg, peg), "getNodeKind").equals("file");
+        boolean fileTarget = nodeKind(call(c.adapter, "getInfo", target, peg, peg)).equals("file");
         for (Object change : changes) {
             context.checkActive(); String kind = string(change, "getDiffKind");
             boolean props = !r.ignoreProperties() && (Boolean) call(change, "propsChanged");
@@ -290,7 +291,7 @@ public final class SubclipseBackend implements SvnBackend {
             if (r.summarize()) continue;
             Object node = c.url(url), side = kind.equals("deleted") ? from : to;
             Object info = call(c.adapter, "getInfo", node, side, fileTarget ? peg : side);
-            if (string(info, "getNodeKind").equals("file") && !kind.equals("normal")) {
+            if (nodeKind(info).equals("file") && !kind.equals("normal")) {
                 byte[] oldBytes = kind.equals("added") ? new byte[0] : repositoryContent(c, node, from, fileTarget ? peg : from);
                 byte[] newBytes = kind.equals("deleted") ? new byte[0] : repositoryContent(c, node, to, fileTarget ? peg : to);
                 if (!Arrays.equals(oldBytes, newBytes)) {
@@ -339,10 +340,10 @@ public final class SubclipseBackend implements SvnBackend {
             }
             return new SummaryResult(List.copyOf(out));
         }
-        if (string(local, "getNodeKind").equals("dir")) {
+        if (nodeKind(local).equals("dir")) {
             if (from != null) throw new SvnToolException("Use SVN CLI for historical directory patches; " + c.product + " supports historical directory summaries.");
             StringBuilder patch = new StringBuilder(); int count = 0;
-            for (Object row : array(call(c.adapter, "getStatus", file, true, false, false, true, false, null))) {
+            for (Object row : changedRows(c, file, context)) {
                 context.checkActive();
                 if ((Boolean) call(row, "isFileExternal") || status(string(row, "getTextStatus")).equals("external")) continue;
                 String state = status(string(row, "getTextStatus"));
@@ -350,9 +351,7 @@ public final class SubclipseBackend implements SvnBackend {
                 File child = (File) call(row, "getFile");
                 if (!child.toPath().toAbsolutePath().normalize().startsWith(file.toPath().toAbsolutePath().normalize()))
                     throw new SvnToolException(c.product + " returned a path outside the diff target");
-                Path existing = child.toPath();
-                while (existing != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) existing = existing.getParent();
-                if (existing == null || !existing.toRealPath().startsWith(file.toPath().toRealPath()))
+                if (!PathSecurity.isWithin(file.toPath(), child.toPath()))
                     throw new SvnToolException(c.product + " diff target resolves outside the selected directory");
                 if (++count > 2000) throw new SvnToolException(c.product + " diff exceeds the file limit; use SVN CLI");
                 Object identity = call(c.adapter, "getInfo", child);
@@ -364,11 +363,24 @@ public final class SubclipseBackend implements SvnBackend {
         return new DiffResult(filePatch(c, file, r, context, local, from, to));
     }
 
+    /** SVN status names a deleted directory without its content, so ask for the content too. */
+    private static Collection<Object> changedRows(Client c, File directory, SvnExecutionContext context) throws Exception {
+        Map<File, Object> rows = new LinkedHashMap<>();
+        for (Object row : array(call(c.adapter, "getStatus", directory, true, false, false, true, false, null))) {
+            context.checkActive(); File child = (File) call(row, "getFile");
+            rows.putIfAbsent(child, row);
+            if (!nodeKind(row).equals("dir") || !string(row, "getTextStatus").equals("deleted")) continue;
+            for (Object deleted : array(call(c.adapter, "getStatus", child, true, true, false, true, false, null)))
+                rows.putIfAbsent((File) call(deleted, "getFile"), deleted);
+        }
+        return rows.values();
+    }
+
     private static String filePatch(Client c, File file, SvnRequest r, SvnExecutionContext context, Object local, String from, String to) throws Exception {
         // Unlike native SVN, Java file streams follow symlinks. Do not read a link target as working content.
         for (Path check = file.toPath().toAbsolutePath(); check != null; check = check.getParent())
             if (Files.isSymbolicLink(check)) throw new SvnToolException("Use SVN CLI to diff symbolic links");
-        boolean directory = string(local, "getNodeKind").equals("dir");
+        boolean directory = nodeKind(local).equals("dir");
         byte[] before = new byte[0], after = new byte[0];
         if (!directory) {
             try (InputStream in = (InputStream) call(c.adapter, "getContent", file, c.rev(from, "BASE"))) {
@@ -419,7 +431,7 @@ public final class SubclipseBackend implements SvnBackend {
         if (!Files.isDirectory(root)) root = root.getParent();
         while (root != null && !Files.isDirectory(root.resolve(".svn"))) root = root.getParent();
         return new InfoEntry(file.toString(), string(row, "getUrlString"), string(row, "getRepository"), string(row, "getUuid"),
-                number(call(row, "getRevision")), string(row, "getNodeKind"), revision(call(row, "getLastChangedRevision")),
+                number(call(row, "getRevision")), nodeKind(row), revision(call(row, "getLastChangedRevision")),
                 string(row, "getLastCommitAuthor"), date(call(row, "getLastChangedDate")), root == null ? null : root.toString());
     }
     private static boolean atDepth(Path base, Path target, String depth, boolean directory) {
@@ -428,6 +440,11 @@ public final class SubclipseBackend implements SvnBackend {
         if (target.equals(base)) return true;
         int distance = base.relativize(target).getNameCount();
         return depth.equals("infinity") || distance == 1 && (depth.equals("immediates") || depth.equals("files") && !directory);
+    }
+    /** SVNNodeKind prints "directory"; svn --xml and the rest of this product use "dir". */
+    private static String nodeKind(Object row) throws Exception {
+        String kind = string(row, "getNodeKind");
+        return "directory".equals(kind) ? "dir" : kind;
     }
     private static String status(String value) { return value.equals("non-svn") ? "unversioned" : value; }
     private static Long revision(Object revision) throws Exception { return revision == null ? null : number(revision); }

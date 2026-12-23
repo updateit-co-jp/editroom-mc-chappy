@@ -105,11 +105,62 @@ public final class SvnBackendAvailabilityTestMain {
             catch (ExecutionException expected) { require(expected.getCause() instanceof SvnToolException, "cancel error type"); }
             require(adapter.cancelled.get() == 1, "native operation not cancelled");
         }
+        checkDirectories(context);
         checkEditroomSubclipse(resolved, context);
         checkCommitResultAfterBundleRemoval(runtime, context);
         plugin.stop(runtime.getBundleContext());
         require(runtime.getBundleContext().services.isEmpty(), "services leaked on stop");
         System.out.println("SVN BACKEND DETECTION / SUBCLIPSE READ API MAPPING / CANCELLATION / SERVICE LIFECYCLE TESTS PASSED");
+    }
+    /** The real adapter names a directory "directory", not "dir" as svn --xml does. */
+    private static void checkDirectories(SvnExecutionContext context) throws Exception {
+        JhlClientAdapter adapter = new JhlClientAdapter(); SVNProviderPlugin.client = adapter;
+        Path workspace = java.nio.file.Files.createTempDirectory("subclipse-directory-test-").toRealPath();
+        try {
+            java.nio.file.Files.createDirectory(workspace.resolve(".svn"));
+            Path sub = java.nio.file.Files.createDirectory(workspace.resolve("sub"));
+            Path top = java.nio.file.Files.writeString(workspace.resolve("top.txt"), "new\n");
+            Path nested = java.nio.file.Files.writeString(sub.resolve("nested.txt"), "new\n");
+            adapter.changed = List.of();
+            require(directoryDiff(workspace, context).isEmpty(), "unchanged directory must have an empty diff");
+            adapter.changed = List.of(top.toFile(), sub.toFile(), nested.toFile());
+            String patch = directoryDiff(workspace, context);
+            for (Path file : List.of(top, nested)) require(patch.contains("--- " + file + "\n") && patch.contains("-old\n+new\n"),
+                    "directory diff must contain " + file + ": " + patch);
+            require(!patch.contains("--- " + sub + "\n") && patch.contains("Property changes on: " + sub + "\n"),
+                    "a changed subdirectory has properties but no text: " + patch);
+            adapter.changed = List.of(nested.toFile());
+            require(directoryDiff(sub, context).contains("--- " + nested + "\n"), "diff of a subdirectory");
+            // Status names only the deleted directory; its files appear in a verbose status of it.
+            java.io.File gone = workspace.resolve("gone").toFile(), goneFile = new java.io.File(gone, "x.txt");
+            adapter.deleted = List.of(gone, goneFile);
+            adapter.changed = List.of(gone);
+            for (Path target : List.of(workspace, gone.toPath())) require(directoryDiff(target, context).contains("--- " + goneFile + "\n+++ " + goneFile
+                    + "\n@@ -1,1 +0,0 @@\n-old\n"), "files of a deleted directory, target " + target);
+            adapter.deleted = List.of();
+            adapter.changed = List.of(top.toFile(), sub.toFile());
+            var status = (SvnResult.StatusResult) run("status", Map.of("path", workspace.toString(), "depth", "files"), workspace, context);
+            require(status.entries().stream().map(SvnResult.StatusEntry::path).toList().equals(List.of(top.toString())),
+                    "depth files must leave directories out: " + status);
+            var info = (SvnResult.InfoResult) run("info", Map.of("path", workspace.toString()), workspace, context);
+            require(info.entries().getFirst().nodeKind().equals("dir"), "both backends must name a directory alike: " + info);
+            adapter.listed = List.of(new DirectoryEntry("a.txt", "file"), new DirectoryEntry("folder", "directory"));
+            var all = (SvnResult.ListResult) run("list", Map.of("path", workspace.toString()), workspace, context);
+            require(all.entries().stream().map(SvnResult.ListEntry::kind).toList().equals(List.of("file", "dir")), "list kinds: " + all);
+            var files = (SvnResult.ListResult) run("list", Map.of("path", workspace.toString(), "depth", "files"), workspace, context);
+            require(files.entries().size() == 1, "list depth files must leave directories out: " + files);
+        } finally {
+            try (var paths = java.nio.file.Files.walk(workspace)) {
+                for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) java.nio.file.Files.deleteIfExists(p);
+            }
+        }
+        System.out.println("PASS SVN directory diff, status, info and list with the adapter's real node kind");
+    }
+    private static String directoryDiff(Path target, SvnExecutionContext context) throws Exception {
+        return ((SvnResult.DiffResult) run("diff", Map.of("path", target.toString()), target, context)).unifiedDiff();
+    }
+    private static SvnResult run(String operation, Map<String, Object> input, Path target, SvnExecutionContext context) throws Exception {
+        return SvnBackendSupport.execute("subclipse", new SvnResolvedRequest(SvnRequestParser.parse(operation, input), target, List.of()), context);
     }
     /** editroom-subclipse is used alone and is preferred, but its failure never selects Subclipse silently. */
     private static void checkEditroomSubclipse(SvnResolvedRequest request, SvnExecutionContext context) throws Exception {
@@ -197,6 +248,8 @@ public final class SvnBackendAvailabilityTestMain {
     public static final class JhlClientAdapter {
         final AtomicInteger calls = new AtomicInteger(), cancelled = new AtomicInteger(), commits = new AtomicInteger();
         Runnable onCommit;
+        /** Rows of a directory status and list; null keeps the single-file fixture. */
+        List<java.io.File> changed, deleted = List.of(); List<DirectoryEntry> listed;
         public long commit(java.io.File[] files, String message, boolean recurse) {
             commits.incrementAndGet();
             require(files.length == 1 && files[0].getName().equals("a.txt") && message.equals("fixture commit") && !recurse,
@@ -235,9 +288,12 @@ public final class SvnBackendAvailabilityTestMain {
         public Info[] getInfo(java.io.File file, boolean descend) { return new Info[] {new Info(file)}; }
         public Status[] getStatus(java.io.File file, boolean descend, boolean verbose, boolean updates, boolean ignoreExternals, boolean noIgnore, Object callback) {
             if (!ignoreExternals) throw new AssertionError("externals were not excluded");
-            return new Status[] {new Status(file)};
+            if (verbose && deleted.contains(file)) return deleted.stream().map(Status::new).toArray(Status[]::new);
+            return changed == null ? new Status[] {new Status(file)} : changed.stream().map(Status::new).toArray(Status[]::new);
         }
-        public DirectoryEntry[] getList(java.io.File file, Object revision, Object peg, boolean recurse) { return new DirectoryEntry[] {new DirectoryEntry()}; }
+        public DirectoryEntry[] getList(java.io.File file, Object revision, Object peg, boolean recurse) {
+            return listed == null ? new DirectoryEntry[] {new DirectoryEntry()} : listed.toArray(DirectoryEntry[]::new);
+        }
         public Property[] getProperties(java.io.File file, boolean descend) { return new Property[] {new Property(file, "after")}; }
         public Property[] getProperties(String url, Object revision, Object peg, boolean recurse) { return new Property[] {new Property(null, "before")}; }
         public Annotations annotate(java.io.File file, Object start, Object end) { return new Annotations(); }
@@ -248,24 +304,26 @@ public final class SvnBackendAvailabilityTestMain {
     }
     public static final class Info {
         private final java.io.File file; private final String url;
-        Info(java.io.File file) { this(file, "file:///repo/branches/V2/a.txt"); }
+        Info(java.io.File file) { this(file, !file.getName().endsWith(".txt") ? "file:///repo/branches/V2" : "file:///repo/branches/V2/a.txt"); }
         Info(java.io.File file, String url) { this.file = file; this.url = url; }
         public java.io.File getFile() { return file; } public String getUrl() { return url; }
         public String getUrlString() { return getUrl(); } public String getRepository() { return "file:///repo"; }
-        public String getUuid() { return "uuid"; } public String getNodeKind() { return url.endsWith(".txt") ? "file" : "dir"; }
+        public String getUuid() { return "uuid"; } public String getNodeKind() { return url.endsWith(".txt") ? "file" : "directory"; }
         public Revision getRevision() { return new Revision(); } public Revision getLastChangedRevision() { return new Revision(); }
         public String getLastCommitAuthor() { return "user"; } public Date getLastChangedDate() { return Date.from(Instant.EPOCH); }
     }
     public static final class Status {
         private final java.io.File file; Status(java.io.File file) { this.file = file; }
-        public java.io.File getFile() { return file; } public String getTextStatus() { return "modified"; }
+        public java.io.File getFile() { return file; } public String getTextStatus() { return file.exists() ? "modified" : "deleted"; }
         public String getPropStatus() { return "normal"; } public String getRepositoryTextStatus() { return "none"; }
-        public String getNodeKind() { return "file"; } public Revision getRevision() { return new Revision(); }
+        public String getNodeKind() { return file.getName().endsWith(".txt") ? "file" : "directory"; } public Revision getRevision() { return new Revision(); }
         public boolean isWcLocked() { return false; } public boolean isSwitched() { return false; }
         public boolean isFileExternal() { return false; } public boolean hasTreeConflict() { return false; }
     }
     public static final class DirectoryEntry {
-        public String getPath() { return "a.txt"; } public String getNodeKind() { return "file"; }
+        private final String path, kind; DirectoryEntry() { this("a.txt", "file"); }
+        DirectoryEntry(String path, String kind) { this.path = path; this.kind = kind; }
+        public String getPath() { return path; } public String getNodeKind() { return kind; }
         public long getSize() { return 4; } public Revision getLastChangedRevision() { return new Revision(); }
         public String getLastCommitAuthor() { return "user"; } public Date getLastChangedDate() { return Date.from(Instant.EPOCH); }
     }

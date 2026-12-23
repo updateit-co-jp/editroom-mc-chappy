@@ -80,6 +80,21 @@ final class RunEventJournal {
         return new Snapshot(sequence, List.copyOf(ordered), abbreviated);
     }
 
+    /** Only unique, uncoalesced team-progress records, in journal sequence order. */
+    synchronized List<Event> teamEvents(long after, long through) {
+        ArrayList<Event> ordered = new ArrayList<>();
+        for (Event event : events.values()) {
+            if ("item/localTeamEvent".equals(event.method())
+                    && event.sequence() > after && event.sequence() <= through) {
+                ordered.add(event);
+            }
+        }
+        // Team events have unique insertion keys (unlike coalesced deltas),
+        // but keep the order explicit if the journal's retention policy changes.
+        ordered.sort(Comparator.comparingLong(Event::sequence));
+        return List.copyOf(ordered);
+    }
+
     private static boolean isReplayable(String method) {
         return method.startsWith("item/") || method.startsWith("turn/")
                 || "error".equals(method) || "warning".equals(method)

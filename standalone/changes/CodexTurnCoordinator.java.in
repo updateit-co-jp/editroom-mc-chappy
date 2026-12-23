@@ -38,5 +38,6 @@ final class CodexTurnCoordinator {
         boolean busy() { return busy; }
         boolean hasStartedTurn() { return true; }
         long elapsedMillis() { return 1L; }
+        java.util.List<RunEventJournal.Event> teamEvents(long after, long through) { return java.util.List.of(); }
     }
 }

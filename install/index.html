@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>インストールガイド | MC-Chappy</title>
+  <meta name="description" content="MC-Chappy を Eclipse に入れる手順、旧 Codex for Eclipse からの切り替え、導入後の確認を案内します。">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body id="top" class="branded">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="../"><img src="../mark.svg" alt="" width="32" height="32">MC-Chappy</a>
+      <nav aria-label="主なページ">
+        <a href="../#features">できること</a>
+        <a href="../install/">インストール</a>
+        <a href="https://github.com/updateit-co-jp/editroom-mc-chappy">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap guide-head">
+        <p class="crumb"><a href="../">MC-Chappy</a> / インストール</p>
+        <h1>インストールガイド</h1>
+        <p class="lead">MC-Chappy を Eclipse に入れて、使い始めるまでの手順です。</p>
+        <p class="release-note"><strong>安定版はまだ公開されていません。</strong> 評価目的の方は、更新サイトの URL と配布物を<a href="../prerelease/">プレリリース（評価用）</a>で確認してください。</p>
+        <p class="release-note"><strong>旧「Codex for Eclipse」を使っている方へ：</strong>上書き更新はできません。先に旧版をアンインストールしてください。<a href="#switch">旧版からの切り替え手順</a></p>
+        <nav class="contents" aria-label="このページの目次"><a href="#before">前提</a><a href="#steps">更新サイト</a><a href="#archive">ZIP</a><a href="#offline">オフライン</a><a href="#switch">切り替え</a><a href="#check">使い始める</a></nav>
+      </div>
+    </section>
+    <section class="wrap row" id="before">
+      <div><p class="kicker">01 / 準備</p><h2>始める前に</h2></div>
+      <div><p><strong>Java 21 以上で動作する Eclipse IDE</strong> が必要です。ビルドの基準は Eclipse 2025-06（4.36）です。導入する版のリリースノートで、その版の要件を確認してください。</p>
+      <p class="fine">OpenAI Codex CLI と、その利用に必要なアカウントも使います。CLI は導入後にプラグインから取得できます。</p></div>
+    </section>
+    <section class="wrap row" id="steps">
+      <div><p class="kicker">02 / Eclipse</p><h2>更新サイトから入れる</h2></div>
+      <div><ol class="steps">
+        <li>Eclipse の <strong>ヘルプ → 新規ソフトウェアのインストール</strong>（Help → Install New Software…）を開き、<strong>追加</strong>（Add…）を選びます。</li>
+        <li>名前に「MC-Chappy」などと入力し、<strong>ロケーション</strong>（Location）に更新サイトの URL を貼り付けます。この説明ページや GitHub Release ページの URL ではありません。</li>
+        <li><strong>EDITROOM-mc-chappy</strong> を選びます。会話用のフォント（UDEV Gothic NF）は任意です。使う場合は「EDITROOM-mc-chappy - Optional Fonts」も選びます。</li>
+        <li>導入内容とライセンスを確認し、インストールして Eclipse を再起動します。信頼の確認が出た場合は、配布元・内容と組織の方針を確認してください。</li>
+      </ol><p class="fine"><a href="https://help.eclipse.org/latest/topic/org.eclipse.platform.doc.user/tasks/tasks-127.htm">Eclipse 公式ヘルプ：更新サイトを追加する ↗</a></p></div>
+    </section>
+    <section class="wrap row" id="archive">
+      <div><p class="kicker">03 / アーカイブ</p><h2>ZIP から入れる</h2></div>
+      <div>
+        <p>Release の Assets から、名前に <strong>update-site</strong> が付く ZIP をダウンロードします。Source code はインストール用ではありません。</p>
+        <p>同じ名前の <code>.sha256</code> も取得し、ZIP の SHA-256 が一致することを確認します。これはファイルの一致を確かめるもので、発行者の署名とは別です。</p>
+        <p>Eclipse の「新規ソフトウェアのインストール → 追加 → アーカイブ」（Archive…）で、ZIP を展開せずに選びます。以降は<a href="#steps">更新サイトからの手順</a>の 3 から同じです。</p>
+      </div>
+    </section>
+    <section class="wrap row" id="offline">
+      <div><p class="kicker">04 / オフライン</p><h2>更新サイトに接続せずに入れる</h2></div>
+      <div>
+        <p>導入中に更新サイトへ接続させたくない場合は、<strong>zero-network-installer</strong> の ZIP を使います。Eclipse を終了し、ZIP を展開して、OS に合うスクリプトを実行します。</p>
+        <p class="url-label">macOS</p>
+        <pre><code>./install-macos.command "/Applications/Eclipse.app"</code></pre>
+        <p class="url-label">Linux</p>
+        <pre><code>./install-linux.sh /opt/eclipse</code></pre>
+        <p class="url-label">Windows（PowerShell）</p>
+        <pre><code>powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -EclipsePath "C:\eclipse"</code></pre>
+        <p class="fine">手動で配置する <strong>dropins</strong> の ZIP もあります。どちらもフォントを含みます。手順の詳細は<a href="https://github.com/updateit-co-jp/editroom-mc-chappy/blob/main/docs/install.md">導入ドキュメント</a>を参照してください。</p>
+        <p class="fine">Codex CLI をプラグインから取得するときは、別途ネット接続が必要です。</p>
+      </div>
+    </section>
+    <section class="wrap row" id="switch">
+      <div><p class="kicker">05 / 切り替え</p><h2>旧 Codex for Eclipse から切り替える</h2></div>
+      <div>
+        <p>旧版とは製品の ID が異なるため、アンインストールしてから新規に導入します。旧版の設定とプラグイン側の履歴は引き継ぎません。</p>
+        <ol class="steps">
+          <li><strong>旧版をアンインストール。</strong> 「Eclipse について → インストール詳細 → インストール済みソフトウェア」（Installation Details → Installed Software）で、旧製品と、入れていれば旧フォントを選び、アンインストールします。</li>
+          <li><strong>Eclipse を再起動してから導入。</strong> <a href="#steps">更新サイト</a>、<a href="#archive">ZIP</a>、<a href="#offline">オフライン</a>のいずれか1つの方法で入れます。</li>
+        </ol>
+        <p class="fine">旧版を <code>dropins/</code> に入れていた場合は、Eclipse を終了し、<code>dropins/codex/</code> だけを Eclipse の外へ退避します。<code>dropins/</code> 全体は削除しないでください。</p>
+        <p class="fine">ワークスペースのプロジェクトや、Codex CLI の会話データを削除する必要はありません。</p>
+      </div>
+    </section>
+    <section class="wrap row" id="check">
+      <div><p class="kicker">06 / 使い始める</p><h2>導入後の確認</h2></div>
+      <div><ol class="steps">
+        <li><strong>ウィンドウ → ビューの表示 → その他 → MC-Chappy</strong>（Window → Show View → Other…）で、MC-Chappy ビューを開きます。</li>
+        <li>Codex CLI が未導入なら、プラグインが公式の GitHub Releases から自動で取得します。導入済みの CLI を使う場合は、設定の「MC-Chappy」で切り替えます。<a href="https://github.com/updateit-co-jp/editroom-mc-chappy/blob/main/docs/codex-cli-setup.md">Codex CLI の初期設定</a></li>
+        <li>うまく動かない場合は Eclipse の「エラー・ログ」を確認してください。不具合は <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/issues">GitHub の Issues</a> へ。OS、Eclipse と Java の版、導入した配布物名、再現手順を添え、認証情報や社外に出せない情報は載せないでください。</li>
+      </ol></div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <nav class="editroom" aria-label="EDITROOM">
+        <p class="editroom__about"><img src="../assets/editroom.svg" alt="EDITROOM" width="112" height="29"><span lang="en">OSS projects by update it, Inc.</span></p>
+        <ul class="editroom__products" role="list">
+          <li><a href="https://updateit-co-jp.github.io/editroom-tracmoon/">trac moon</a></li>
+          <li><a href="https://updateit-co-jp.github.io/editroom-subclipse/">editroom-subclipse</a></li>
+          <li><a href="https://updateit-co-jp.github.io/editroom-mc-chappy/">MC-Chappy</a></li>
+        </ul>
+      </nav>
+      <div class="footer-product">
+        <nav class="links" aria-label="MC-Chappy">
+          <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases">GitHub Releases</a>
+          <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/blob/main/LICENSE">ライセンス</a>
+        </nav>
+        <p>Codex は OpenAI の商標です。Eclipse は Eclipse Foundation AISBL の商標です。</p>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

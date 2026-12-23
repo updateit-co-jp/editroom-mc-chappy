@@ -3,41 +3,67 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="MC-Chappyは、Eclipse IDEからOpenAI Codexを使うための独立したプラグインです。">
-  <title>MC-Chappy | EDITROOM-mc-chappy</title>
-  <link rel="stylesheet" href="styles.css">
+  <meta name="color-scheme" content="light dark">
+  <title>MC-Chappy | Codexを、Eclipseの中で</title>
+  <meta name="description" content="Eclipse IDE から OpenAI Codex を使うためのプラグイン。できることと、導入手順を案内します。">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="MC-Chappy | Codexを、Eclipseの中で">
+  <meta property="og:url" content="https://updateit-co-jp.github.io/editroom-mc-chappy/">
+  <meta property="og:image" content="https://updateit-co-jp.github.io/editroom-mc-chappy/banner.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
 </head>
-<body>
-  <header class="wrap">
-    <p class="series">EDITROOM-mc-chappy</p>
-    <h1>MC-Chappy</h1>
-    <p class="intro">Eclipse IDEからOpenAI Codexを使うためのプラグイン。</p>
-    <p class="status">安定版はまだ公開していません。<a href="#preview">開発版（評価用）</a>を試せます。</p>
-    <p><a href="https://github.com/updateit-co-jp/editroom-mc-chappy">GitHub</a></p>
+<body id="top" class="branded home">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="./"><img src="./mark.svg" alt="" width="32" height="32">MC-Chappy</a>
+      <nav aria-label="主なページ">
+        <a href="./#features">できること</a>
+        <a href="./install/">インストール</a>
+        <a href="https://github.com/updateit-co-jp/editroom-mc-chappy">GitHub</a>
+      </nav>
+    </div>
   </header>
-  <main class="wrap">
-    <section aria-labelledby="features">
-      <h2 id="features">できること</h2>
-      <dl>
-        <dt>会話と履歴</dt>
-        <dd>IDEのビューから会話を続け、作業中の進捗や過去のスレッドを確認できます。</dd>
-        <dt>変更の確認</dt>
-        <dd>変更されたファイルを一覧し、Eclipse IDEの比較エディターで差分を確認できます。</dd>
-        <dt>作業範囲の設定</dt>
-        <dd>対象とするプロジェクトを選び、実行の承認をビュー内で管理できます。</dd>
-      </dl>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap intro">
+        <div>
+          <h1><span>Codexを、</span><span>Eclipseの中で</span></h1>
+          <p class="lead">MC-Chappy は、Eclipse IDE の中で OpenAI Codex と会話し、変更の確認や承認までできるプラグインです。update it, Inc. が開発しています。</p>
+          <div class="actions">
+            <a class="button" href="install/">導入ガイド</a>
+            <a class="source" href="#features">できることを見る ↓</a>
+          </div>
+          <p class="fine" id="preview">安定版はまだ公開されていません。<a href="prerelease/">プレリリース（評価用）</a>は別ページで案内しています。</p>
+        </div>
+        <svg class="mark" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <rect x="3.6" width="12.4" height="12.4" rx="3.25" fill="#ffc23d"/>
+          <rect x="-.75" y="2.25" width="14.5" height="14.5" rx="4" fill="var(--brand)"/>
+          <rect y="3" width="13" height="13" rx="3.25" fill="#f3f6ff"/>
+          <path fill="var(--brand)" d="M3.707 6.793 7.414 10.5 3 14.914 1.586 13.5 4.586 10.5 1.586 7.5 3 6.086Z"/>
+          <rect x="7.5" y="12" width="4.5" height="2" rx=".4" fill="#ffc23d"/>
+        </svg>
+      </div>
     </section>
-    <section aria-labelledby="requirements">
-      <h2 id="requirements">動作環境</h2>
-      <p>Eclipse IDE、Java 21以上、OpenAI Codex CLIが必要です。MC-ChappyはCLIに接続するクライアントで、CLI本体やサービス利用権は付属しません。</p>
-      <p>MC-Chappyは<a href="https://www.updateit.co.jp/">アップデイティット株式会社（update it, Inc.）</a>が開発しています。OpenAIまたはEclipse Foundationの公式製品ではありません。</p>
-    </section>
-    <section aria-labelledby="preview">
-      <h2 id="preview">開発版（評価用）</h2>
-      <p>現在の開発版は 1.0.0-dev001 です。Eclipse IDEの「ヘルプ → 新規ソフトウェアのインストール → 追加」で、次のURLを「ロケーション」に登録します。</p>
-      <code class="repo-url">https://updateit-co-jp.github.io/editroom-mc-chappy/updates/preview/</code>
-      <p>「EDITROOM-mc-chappy」を選んでインストールし、Eclipse IDEを再起動します。フォントは任意です。旧「Codex for Eclipse」を導入している場合は、先にアンインストールしてください。</p>
-      <p><a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/tag/v1.0.0-dev001">ZIPとリリースノート</a> / <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/blob/main/docs/install.md">導入手順の詳細</a></p>
+    <section id="features" class="wrap section">
+      <h2 id="features-heading">MC-Chappy でできること</h2>
+      <table class="feature-table" aria-labelledby="features-heading">
+        <thead>
+          <tr><th scope="col">項目</th><th scope="col">MC-Chappy</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">会話と履歴</th><td>Eclipse のビューで会話し、作業の進み具合を見られます。過去のスレッドも開き直せます。</td></tr>
+          <tr><th scope="row">モード</th><td>Agent、Multiple、Plan の3つを切り替えられます。Multiple では、親エージェントが作業を分割して複数の担当へ並列に任せ、アドバイザーがレビューします。</td></tr>
+          <tr><th scope="row">変更の確認</th><td>追加・変更・削除されたファイルを一覧し、Eclipse の比較エディターで差分を開けます。</td></tr>
+          <tr><th scope="row">作業範囲と承認</th><td>書き込み先を、選んだプロジェクトに限定します。読み取りは既定でワークスペースの外も対象で、設定でオフにできます。承認の操作はビュー内で行います。</td></tr>
+          <tr><th scope="row">Codex CLI</th><td>公式の GitHub Releases から取得して管理します。導入済みの CLI も使えます。</td></tr>
+          <tr><th scope="row">SVN 連携</th><td>SVN の履歴と差分を Codex から読み取れます。SVN CLI または Subclipse（JavaHL）を使います。</td></tr>
+          <tr><th scope="row">動作環境</th><td>Java 21 以上で動く Eclipse IDE、OpenAI Codex CLI と、その利用に必要なアカウントを用意してください。CLI の利用権は付属しません。</td></tr>
+        </tbody>
+      </table>
+      <p class="fine">OpenAI・Eclipse Foundation の公式製品ではない、独立したプラグインです。</p>
     </section>
   </main>
   <footer>
@@ -50,7 +76,13 @@
           <li><a href="https://updateit-co-jp.github.io/editroom-mc-chappy/">MC-Chappy</a></li>
         </ul>
       </nav>
-      <p class="notice footer-product">CodexはOpenAIの商標です。EclipseはEclipse Foundation AISBLの商標です。</p>
+      <div class="footer-product">
+        <nav class="links" aria-label="MC-Chappy">
+          <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases">GitHub Releases</a>
+          <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/blob/main/LICENSE">ライセンス</a>
+        </nav>
+        <p>Codex は OpenAI の商標です。Eclipse は Eclipse Foundation AISBL の商標です。</p>
+      </div>
     </div>
   </footer>
 </body>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+  <rect width="1280" height="640" fill="#2b48c0"/>
+  <g transform="translate(790 125) scale(24.5)">
+    <rect x="3.6" width="12.4" height="12.4" rx="3.25" fill="#ffc23d"/>
+    <rect x="-.75" y="2.25" width="14.5" height="14.5" rx="4" fill="#2b48c0"/>
+    <rect y="3" width="13" height="13" rx="3.25" fill="#f3f6ff"/>
+    <path fill="#2b48c0" d="M3.707 6.793 7.414 10.5 3 14.914 1.586 13.5 4.586 10.5 1.586 7.5 3 6.086Z"/>
+    <rect x="7.5" y="12" width="4.5" height="2" rx=".4" fill="#ffc23d"/>
+  </g>
+  <g fill="#fff" font-family="system-ui, 'Hiragino Sans', 'Noto Sans JP', 'Noto Sans CJK JP', sans-serif">
+    <text x="90" y="300" font-size="104" font-weight="800" letter-spacing="-3">MC-Chappy</text>
+    <text x="94" y="380" font-size="42" font-weight="700">Codexを、Eclipseの中で</text>
+    <text x="94" y="450" font-size="27" fill="#dfe6ff">OSS projects by update it, Inc.</text>
+  </g>
+</svg>

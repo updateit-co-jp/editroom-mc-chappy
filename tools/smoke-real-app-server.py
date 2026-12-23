@@ -12,6 +12,7 @@ It creates threads under a temporary CODEX_HOME and temporary cwd only.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -141,7 +143,8 @@ def check_thread_id(result: dict[str, Any], method: str) -> str:
     return thread["id"]
 
 
-def await_history_visibility(client: StdioClient, cwd: Path, thread_id: str, archived: bool) -> None:
+def await_history_visibility(client: StdioClient, cwd: Path, thread_id: str, archived: bool,
+                             *, present: bool = True) -> None:
     # The filesystem archive is synchronous, but state DB/history projections
     # can be observed slightly later on slow hosted Windows/macOS runners.
     deadline = time.monotonic() + 6.0
@@ -150,15 +153,66 @@ def await_history_visibility(client: StdioClient, cwd: Path, thread_id: str, arc
             "limit": 100, "archived": archived, "useStateDbOnly": False,
             "cwd": [str(cwd)],
         })
-        if thread_id in [row.get("id") for row in listing.get("data", []) if isinstance(row, dict)]:
+        rows = listing.get("data")
+        if not isinstance(rows, list):
+            raise ProtocolFailure("thread/list did not return a data array")
+        found = any(isinstance(row, dict) and row.get("id") == thread_id for row in rows)
+        if found == present:
             return
         if time.monotonic() >= deadline:
             raise ProtocolFailure(
-                f"thread {'archive' if archived else 'unarchive'} not visible in filtered history")
+                f"thread {thread_id}: archived={archived} expected present={present}, got {found}")
         time.sleep(0.2)
 
 
-def run_probe(command: list[str], env: dict[str, str], cwd: Path) -> None:
+def seed_rollout(home: Path, cwd: Path) -> str:
+    """Write a synthetic, one-turn rollout before the CLI opens its state database."""
+    now = datetime.now(timezone.utc)
+    stamp = now.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    thread_id, turn_id = str(uuid.uuid4()), str(uuid.uuid4())
+    directory = home / "sessions" / now.strftime("%Y/%m/%d")
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"rollout-{now:%Y-%m-%dT%H-%M-%S}-{thread_id}.jsonl"
+    records = [
+        ("session_meta", {"id": thread_id, "timestamp": stamp, "cwd": str(cwd),
+                          "originator": "codex_cli_rs", "cli_version": "0.180.0",
+                          "source": "cli", "model_provider": "openai"}),
+        ("event_msg", {"type": "task_started", "turn_id": turn_id}),
+        ("event_msg", {"type": "user_message", "message": "Smoke question"}),
+        ("response_item", {"type": "message", "role": "user",
+                           "content": [{"type": "input_text", "text": "Smoke question"}]}),
+        ("response_item", {"type": "message", "role": "assistant",
+                           "content": [{"type": "output_text", "text": "Smoke answer"}]}),
+        ("event_msg", {"type": "agent_message", "message": "Smoke answer"}),
+        ("event_msg", {"type": "task_complete", "turn_id": turn_id,
+                       "last_agent_message": "Smoke answer"}),
+    ]
+    with path.open("x", encoding="utf-8") as out:
+        for kind, payload in records:
+            print(json.dumps({"timestamp": stamp, "type": kind, "payload": payload}), file=out)
+    return thread_id
+
+
+def read_turns(client: StdioClient, thread_id: str, *, empty: bool) -> None:
+    response = client.request("thread/read", {"threadId": thread_id, "includeTurns": True})
+    if check_thread_id(response, "thread/read") != thread_id:
+        raise ProtocolFailure("thread/read returned a different restored thread")
+    turns = response["thread"].get("turns")
+    if empty:
+        if turns != []:
+            raise ProtocolFailure("restored empty thread should have zero turns")
+        return
+    if not isinstance(turns, list) or len(turns) != 1:
+        raise ProtocolFailure("restored nonempty history should contain exactly one turn")
+    items = turns[0].get("items", [])
+    users = [part.get("text") for item in items if item.get("type") == "userMessage"
+             for part in item.get("content", []) if part.get("type") == "text"]
+    agents = [item.get("text") for item in items if item.get("type") == "agentMessage"]
+    if "Smoke question" not in users or "Smoke answer" not in agents:
+        raise ProtocolFailure("persisted turn no longer contains the fixture user/assistant messages")
+
+
+def run_probe(command: list[str], env: dict[str, str], cwd: Path, nonempty: str) -> None:
     client = StdioClient(command, cwd, env)
     try:
         hello = client.request("initialize", {
@@ -177,7 +231,7 @@ def run_probe(command: list[str], env: dict[str, str], cwd: Path) -> None:
         account = client.request("account/read", {"refreshToken": False})
         if "account" not in account:
             raise ProtocolFailure("account/read: no account field")
-        # No model calls, logins, credentials, write operations or network access.
+        # No model calls, logins or writes outside the isolated fixture.
         started = client.request("thread/start", {"cwd": str(cwd)})
         thread_id = check_thread_id(started, "thread/start")
         read = client.request("thread/read", {"threadId": thread_id, "includeTurns": False})
@@ -193,8 +247,22 @@ def run_probe(command: list[str], env: dict[str, str], cwd: Path) -> None:
         client.request("thread/archive", {"threadId": thread_id})
         await_history_visibility(client, cwd, thread_id, archived=True)
         client.request("thread/unarchive", {"threadId": thread_id})
-        await_history_visibility(client, cwd, thread_id, archived=False)
-        print(f"PASS App Server lifecycle: initialize/account/thread/start/read/rename/archive/unarchive ({thread_id})")
+        # Empty threads need not appear in the active index. Check the actual
+        # transition and recover them by their original ID.
+        await_history_visibility(client, cwd, thread_id, archived=True, present=False)
+        read_turns(client, thread_id, empty=True)
+
+        await_history_visibility(client, cwd, nonempty, archived=False)
+        read_turns(client, nonempty, empty=False)
+        client.request("thread/archive", {"threadId": nonempty})
+        await_history_visibility(client, cwd, nonempty, archived=True)
+        await_history_visibility(client, cwd, nonempty, archived=False, present=False)
+        client.request("thread/unarchive", {"threadId": nonempty})
+        await_history_visibility(client, cwd, nonempty, archived=False)
+        await_history_visibility(client, cwd, nonempty, archived=True, present=False)
+        read_turns(client, nonempty, empty=False)
+        print("PASS App Server lifecycle: start/read/rename, empty thread restored by ID, "
+              "one-turn history restored in the active list with its messages")
     finally:
         client.close()
 
@@ -222,7 +290,7 @@ def main() -> int:
         command = [binary, "app-server"]
 
     with tempfile.TemporaryDirectory(prefix="codex-eclipse-ci-") as temp:
-        base = Path(temp)
+        base = Path(temp).resolve()
         cwd = base / "project"
         cwd.mkdir()
         (cwd / "README.md").write_text("Temporary unauthenticated Codex App Server smoke test.\n", encoding="utf-8")
@@ -234,7 +302,10 @@ def main() -> int:
                                        "AWS_SESSION_TOKEN", "AWS_PROFILE")}
         env["CODEX_HOME"] = str(base / "codex-home")
         (base / "codex-home").mkdir()
-        run_probe(command, env, cwd)
+        nonempty = seed_rollout(base / "codex-home", cwd)
+        if args.mock:
+            env["MC_CHAPPY_ARCHIVE_SMOKE_FIXTURE"] = nonempty
+        run_probe(command, env, cwd, nonempty)
     return 0
 
 

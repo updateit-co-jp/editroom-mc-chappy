@@ -74,6 +74,8 @@ def main() -> None:
     parser.add_argument("--expect", choices=("web", "fallback"), required=True,
                         help="Require WebKit or explicitly exercise a machine without it.")
     parser.add_argument("--omit-font", action="store_true", help="Verify WebView without the optional font installed.")
+    parser.add_argument("--history-opens", type=int, default=0, metavar="N",
+                        help="Only open and close the history dialog N times (GTK crash check).")
     args = parser.parse_args()
     args.p2 = args.p2 or built_archive("update-site")
     if args.omit_font and args.expect != "web":
@@ -81,12 +83,15 @@ def main() -> None:
     if not os.environ.get("DISPLAY"):
         parser.error("An X display is required.")
     validate(args.p2)
+    if args.history_opens > 0:
+        verify(args.eclipse, args.p2, args.expect, False, args.history_opens)
+        return
     font_variants = (True,) if args.omit_font else ((False, True) if args.expect == "web" else (False,))
     for omit_font in font_variants:
         verify(args.eclipse, args.p2, args.expect, omit_font)
 
 
-def verify(eclipse: Path, p2: Path, expect: str, omit_font: bool) -> None:
+def verify(eclipse: Path, p2: Path, expect: str, omit_font: bool, history_opens: int = 0) -> None:
     with tempfile.TemporaryDirectory(prefix="codex-web-transcript-") as directory:
         temp = Path(directory).resolve()
         runtime = temp / "eclipse"
@@ -96,12 +101,13 @@ def verify(eclipse: Path, p2: Path, expect: str, omit_font: bool) -> None:
         command = ["java", "-Xmx768m", "-Duser.home=" + str(temp),
                    "-Djava.io.tmpdir=" + str(temp), "-Dcodex.web.expect=" + expect,
                    "-Dcodex.web.omitFont=" + str(omit_font).lower(),
+                   f"-Dcodex.web.historyOpens={history_opens}",
                    "-jar", str(launcher), "-install", str(runtime),
                    "-configuration", str(runtime / "configuration"), "-data", str(temp / "workspace"),
                    "-application", HOST + ".webAcceptance", "-nosplash", "-consoleLog", "-clean"]
         result = subprocess.run(command, cwd=temp, env={**os.environ, "HOME": str(temp),
                                 "GDK_BACKEND": "x11"}, text=True, errors="replace",
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90 + history_opens)
         print(result.stdout)
         result.check_returncode()
         if "PASS native transcript: " + expect not in result.stdout:

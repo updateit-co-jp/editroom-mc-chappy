@@ -166,7 +166,7 @@ class CodexUiService { volatile boolean connected=true; volatile int calls;
  volatile long generation; long connectionGeneration(){return generation;} String requestedThread; List<ThreadDetailsPage> pages=List.of();
  CompletableFuture<ThreadDetailsPage> pending; boolean isConnected(){return connected;}
  CompletableFuture<ThreadDetailsPage> readThreadDetailsPage(String thread,String cursor,boolean items){requestedThread=thread;int i=calls++;if(pending!=null)return pending;return CompletableFuture.completedFuture(pages.get(Math.min(i,pages.size()-1)));} }''',
-# The unified history dialog (SashForm/TabFolder) is compiled by the Tycho build;
+# The unified history dialog (SashForm/CTabFolder) is compiled by the Tycho build;
 # the View callback only needs its constructor here.
 'jp/updateit/editroom/mcchappy/ui/ThreadHistoryDialog.java': '''package jp.updateit.editroom.mcchappy.ui; final class ThreadHistoryDialog { static String openedThread; static boolean openedChanges, openedThreadMode;
  ThreadHistoryDialog(org.eclipse.swt.widgets.Shell parent,CodexUiService service,FileChangeSupport changes,String thread,java.nio.file.Path cwd,String turn,boolean changesTab,boolean threadMode){openedThread=thread;openedChanges=changesTab;openedThreadMode=threadMode;}

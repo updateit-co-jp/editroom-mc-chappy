@@ -27,6 +27,8 @@ import java.util.function.Supplier;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.custom.CTabFolder;
+import org.eclipse.swt.custom.CTabItem;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.layout.GridData;
@@ -38,8 +40,6 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
-import org.eclipse.swt.widgets.TabFolder;
-import org.eclipse.swt.widgets.TabItem;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableColumn;
 import org.eclipse.swt.widgets.TableItem;
@@ -101,8 +101,8 @@ final class ThreadHistoryDialog extends TitleAreaDialog {
     private Text search;
     private Label searchStatus;
     private Table turns, hitTable, fileTable;
-    private TabFolder tabs;
-    private TabItem conversationTab, changesTab, activityTab;
+    private CTabFolder tabs;
+    private CTabItem conversationTab, changesTab, activityTab;
     private StyledText activityText;
     private volatile ActivityPages activityPages;
     private final AtomicInteger activityGeneration = new AtomicInteger();
@@ -216,13 +216,15 @@ final class ThreadHistoryDialog extends TitleAreaDialog {
     }
 
     private void createDetailPane(Composite parent) {
-        tabs = new TabFolder(parent, SWT.TOP);
-        // Associate each tab before creating its children. Reparenting
-        // already-realized input controls is unsafe on GTK.
+        // A native TabFolder can crash the JVM on GTK while a Combo inside it
+        // is created, whatever the order of setControl. Keep CTabFolder.
+        tabs = new CTabFolder(parent, SWT.TOP | SWT.BORDER);
         Composite conversation = new Composite(tabs, SWT.NONE);
-        conversationTab = new TabItem(tabs, SWT.NONE);
+        conversationTab = new CTabItem(tabs, SWT.NONE);
         conversationTab.setText(UiMessages.text("history.tab.conversation"));
         conversationTab.setControl(conversation);
+        // Unlike TabFolder, CTabFolder does not select its first tab.
+        tabs.setSelection(conversationTab);
         conversation.setLayout(new GridLayout(1, false));
         // The item selector needs room for its label; do not compete with
         // the variable-width translated buttons on the next, wrapping line.
@@ -270,7 +272,7 @@ final class ThreadHistoryDialog extends TitleAreaDialog {
         body.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 
         Composite diff = new Composite(tabs, SWT.NONE);
-        changesTab = new TabItem(tabs, SWT.NONE);
+        changesTab = new CTabItem(tabs, SWT.NONE);
         changesTab.setText(UiMessages.text("history.tab.changes"));
         changesTab.setControl(diff);
         diff.setLayout(new GridLayout(4, false));
@@ -303,7 +305,7 @@ final class ThreadHistoryDialog extends TitleAreaDialog {
         path.setText(UiMessages.text("view.changedFiles.path"));
         path.setWidth(620);
         fileTable.addListener(SWT.DefaultSelection, event -> compareSelected());
-        activityTab = new TabItem(tabs, SWT.NONE);
+        activityTab = new CTabItem(tabs, SWT.NONE);
         activityTab.setText(UiMessages.text("history.tab.activity"));
         activityText = new StyledText(tabs, SWT.MULTI | SWT.READ_ONLY | SWT.WRAP | SWT.V_SCROLL | SWT.BORDER);
         activityTab.setControl(activityText);

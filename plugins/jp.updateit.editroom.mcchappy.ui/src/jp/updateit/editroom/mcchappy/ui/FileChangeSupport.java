@@ -222,6 +222,95 @@ final class FileChangeSupport {
 
     static Charset workspaceCharset(Path path) { return charset(path); }
 
+    /** Workspace/global and content-type defaults are hints, even if the global default was customized. */
+    static Charset explicitWorkspaceCharset(Path path, byte[] bytes) {
+        var ws = ResourcesPlugin.getWorkspace();
+        if (ws == null) return declaredTextCharset(bytes);
+        var root = ws.getRoot();
+        IFile[] files = root.findFilesForLocationURI(path.toUri());
+        if (files.length == 0) {
+            IFile handle = root.getFileForLocation(org.eclipse.core.runtime.Path.fromOSString(path.toString()));
+            if (handle != null) files = new IFile[] { handle };
+        }
+        Charset selected = null;
+        for (IFile file : files) {
+            Charset value = explicitResourceCharset(file, bytes);
+            if (value == null) continue;
+            if (selected != null && !selected.equals(value))
+                throw new IllegalStateException("Linked Eclipse resources specify conflicting encodings for " + path);
+            selected = value;
+        }
+        return selected != null ? selected : declaredTextCharset(bytes);
+    }
+
+    static Charset explicitResourceCharset(IFile file, byte[] bytes) {
+        try {
+            String name = file.exists() ? file.getCharset(false) : null;
+            Charset declared = declaredTextCharset(bytes);
+            if (name != null) {
+                Charset specific = Charset.forName(name);
+                if (declared != null && !windowsShiftJis(specific).equals(windowsShiftJis(declared)))
+                    throw new IllegalStateException("The file setting conflicts with its declared encoding: " + name);
+                return specific;
+            }
+            if (declared != null) return declared;
+            for (var parent = file.getParent(); name == null && parent != null
+                    && !(parent instanceof IWorkspaceRoot); parent = parent.getParent()) {
+                if (parent.exists()) name = parent.getDefaultCharset(false);
+            }
+            return name == null ? null : Charset.forName(name);
+        } catch (RuntimeException invalid) {
+            throw invalid;
+        } catch (Exception error) {
+            throw new IllegalStateException("Cannot resolve the explicit Eclipse resource encoding", error);
+        }
+    }
+
+    // Eclipse's effective content description can include a type default (e.g. ISO-8859-1
+    // for .properties); that is not an explicit declaration in these bytes.
+    private static final java.util.regex.Pattern XML_ENCODING = java.util.regex.Pattern.compile(
+            "<\\?xml\\s+version\\s*=\\s*(['\\x22])1\\.[0-9]+\\1\\s+encoding\\s*=\\s*"
+            + "(['\\x22])([A-Za-z][A-Za-z0-9._-]*)\\2(?:\\s+standalone\\s*=\\s*(['\\x22])(?:yes|no)\\4)?\\s*\\?>");
+
+    /** Text labelled Shift_JIS on Windows is normally its superset Windows-31J. */
+    private static Charset windowsShiftJis(Charset charset) {
+        return "Shift_JIS".equals(charset.name()) ? Charset.forName("windows-31j") : charset;
+    }
+
+    private static Charset declaredTextCharset(byte[] bytes) {
+        boolean bom = bytes.length >= 3 && bytes[0] == (byte) 0xef && bytes[1] == (byte) 0xbb
+                && bytes[2] == (byte) 0xbf;
+        int off = bom ? 3 : 0;
+        // XML declarations are anchored at the start. Do not parse document content or load entities.
+        if (bytes.length >= off + 6 && bytes[off] == '<' && bytes[off + 1] == '?'
+                && bytes[off + 2] == 'x' && bytes[off + 3] == 'm' && bytes[off + 4] == 'l') {
+            for (int i = off + 5; i + 1 < bytes.length; i++) {
+                if (bytes[i] != '?' || bytes[i + 1] != '>') continue;
+                var declaration = new String(bytes, off, i + 2 - off, StandardCharsets.US_ASCII);
+                var match = XML_ENCODING.matcher(declaration);
+                if (match.matches()) {
+                    Charset cs = Charset.forName(match.group(3));
+                    if ("Shift_JIS".equals(cs.name())) {
+                        // 0x8160 is U+301C in Shift_JIS, U+FF5E in Windows-31J. Prefer
+                        // the declaration unless these bytes require Windows extensions.
+                        try {
+                            cs.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes));
+                        } catch (java.nio.charset.CharacterCodingException requiresExtension) {
+                            cs = windowsShiftJis(cs);
+                        }
+                    }
+                    // A declaration readable as ASCII proves that the bytes are not UTF-16/32.
+                    if (cs.name().startsWith("UTF-16") || cs.name().startsWith("UTF-32")) break;
+                    if (bom && !StandardCharsets.UTF_8.equals(cs))
+                        throw new IllegalStateException("The XML declaration conflicts with the UTF-8 BOM");
+                    return cs;
+                }
+                break;
+            }
+        }
+        return bom ? StandardCharsets.UTF_8 : null;
+    }
+
     void setHistoryDirectory(Path directory) {
         historicalReviews.setDirectory(directory);
         turnHistory.setDirectory(directory);

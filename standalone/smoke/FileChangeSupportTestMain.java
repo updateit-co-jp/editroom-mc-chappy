@@ -11,11 +11,106 @@ public final class FileChangeSupportTestMain {
     }
 
     public static void main(String[] args) throws Exception {
+        explicitResourceCharset();
+        contentOverridesInheritedEncoding();
         liveMultipleTurnsAndThreadIsolation();
         historyBackfillAcrossPages();
         manyFilesInOneItem();
         evictedThreadIndex();
         System.out.println("THREAD CHANGED FILES REGRESSION PASSED");
+    }
+
+    private static void explicitResourceCharset() {
+        var root = charsetResource(org.eclipse.core.resources.IWorkspaceRoot.class, "windows-31j", null);
+        var project = charsetResource(org.eclipse.core.resources.IProject.class, "EUC-JP", root);
+        var folder = charsetResource(org.eclipse.core.resources.IContainer.class, null, project);
+        var file = charsetResource(org.eclipse.core.resources.IFile.class, null, folder);
+        require("EUC-JP".equals(FileChangeSupport.explicitResourceCharset(file, new byte[0]).name()),
+                "inherit the nearest explicitly configured folder/project");
+        var own = charsetResource(org.eclipse.core.resources.IFile.class, "UTF-8", folder);
+        require(java.nio.charset.StandardCharsets.UTF_8.equals(FileChangeSupport.explicitResourceCharset(own, new byte[0])),
+                "file setting overrides project");
+        var plain = charsetResource(org.eclipse.core.resources.IFile.class, null, root);
+        require(FileChangeSupport.explicitResourceCharset(plain, new byte[0]) == null,
+                "even a customized workspace default is a hint, not an explicit per-resource setting");
+    }
+
+    private static void contentOverridesInheritedEncoding() throws Exception {
+        Path ws = Files.createTempDirectory("mc-resource-encoding-");
+        Path dir = Files.createDirectories(ws.resolve("project"));
+        var roots = List.of(new jp.updateit.editroom.mcchappy.core.ProjectScope.ProjectRoot("project", dir));
+        var scope = new jp.updateit.editroom.mcchappy.core.ProjectScope(ws, roots, true, true, roots);
+        var sjis = java.nio.charset.Charset.forName("windows-31j");
+        var euc = java.nio.charset.Charset.forName("EUC-JP");
+        var utf8 = java.nio.charset.StandardCharsets.UTF_8;
+        var latin = java.nio.charset.StandardCharsets.ISO_8859_1;
+        record Example(String name, java.nio.charset.Charset inherited, java.nio.charset.Charset hint,
+                java.nio.charset.Charset actual, String prefix) {}
+        for (var ex : List.of(
+                new Example("a.xml", sjis, utf8, utf8, "<?xml version=\"1.0\" encoding=\"UTF-8\"?><a>名前"),
+                new Example("b.xml", sjis, utf8, utf8, "<?xml version='1.0' encoding='UTF-8'?><a>日本語の設定"),
+                new Example("c.xml", utf8, sjis, sjis, "<?xml version='1.0' encoding='windows-31j' standalone='yes'?><a>名前"),
+                // Shift_JIS declarations commonly hold Windows-31J text; a declaration readable as ASCII is not UTF-16.
+                new Example("strict.xml", utf8, utf8, java.nio.charset.Charset.forName("Shift_JIS"),
+                        "<?xml version='1.0' encoding='Shift_JIS'?><a>波〜形"),
+                new Example("f.xml", utf8, utf8, sjis, "<?xml version='1.0' encoding='Shift_JIS'?><a>名前①"),
+                new Example("g.xml", utf8, sjis, utf8, "<?xml version='1.0' encoding='utf-16'?><a>名前"),
+                new Example("d.txt", sjis, sjis, utf8, "\ufeff名前"),
+                new Example("e.properties", euc, latin, euc, "name=名"))) {
+            var parent = charsetResource(org.eclipse.core.resources.IProject.class, ex.inherited().name(), null);
+            var resource = charsetResource(org.eclipse.core.resources.IFile.class, null, parent);
+            java.util.function.BiFunction<Path, byte[], java.nio.charset.Charset> resolve =
+                    (path, bytes) -> FileChangeSupport.explicitResourceCharset(resource, bytes);
+            String data = ex.prefix() + " TODO\n";
+            Path target = Files.write(dir.resolve(ex.name()), data.getBytes(ex.actual()));
+            String name = "project/" + ex.name();
+            var read = jp.updateit.editroom.mcchappy.core.WorkspaceReadTools.execute(scope, "read_file",
+                    Map.of("path", name), path -> ex.hint(), resolve);
+            require(Boolean.TRUE.equals(read.get("success")) && read.toString().contains(ex.prefix().replace("\ufeff", "")),
+                    "wrong resource/read_file encoding for " + name + ": " + read);
+            if (ex.name().equals("strict.xml")) require(read.toString().contains("encoding: Shift_JIS"),
+                    "standard Shift_JIS must be identified without reinterpreting 0x8160");
+            if (ex.name().equals("f.xml")) require(read.toString().contains("encoding: MS932"),
+                    "identify Windows-31J when the bytes require Windows extensions");
+            var edit = jp.updateit.editroom.mcchappy.core.WorkspaceEditTools.execute(scope, "edit_file",
+                    Map.of("path", name, "edits", List.of(Map.of("oldText", "TODO", "newText", "日本語"))),
+                    path -> ex.hint(), resolve);
+            require(Boolean.TRUE.equals(edit.get("success"))
+                    && java.util.Arrays.equals(Files.readAllBytes(target), data.replace("TODO", "日本語").getBytes(ex.actual())),
+                    "resource/edit_file must preserve original bytes for " + name + ": " + edit);
+        }
+        var individual = charsetResource(org.eclipse.core.resources.IFile.class, sjis.name(), null);
+        var r = dir.resolve("conflict.xml");
+        byte[] conflict = "<?xml version='1.0' encoding='UTF-8'?><a>名前 TODO</a>".getBytes(utf8);
+        Files.write(r, conflict);
+        var rejected = jp.updateit.editroom.mcchappy.core.WorkspaceEditTools.execute(scope, "edit_file",
+                Map.of("path", "project/conflict.xml", "edits", List.of(Map.of("oldText", "TODO", "newText", "日本語"))),
+                path -> utf8, (path, bytes) -> FileChangeSupport.explicitResourceCharset(individual, bytes));
+        require(Boolean.FALSE.equals(rejected.get("success")) && java.util.Arrays.equals(conflict, Files.readAllBytes(r)),
+                "contradictory file metadata and XML must never silently produce mixed bytes");
+        var strictFile = charsetResource(org.eclipse.core.resources.IFile.class, "Shift_JIS", null);
+        byte[] extended = "<?xml version='1.0' encoding='Shift_JIS'?><a>① TODO</a>".getBytes(sjis);
+        Files.write(r, extended);
+        var refused = jp.updateit.editroom.mcchappy.core.WorkspaceEditTools.execute(scope, "edit_file",
+                Map.of("path", "project/conflict.xml", "edits", List.of(Map.of("oldText", "TODO", "newText", "日本語"))),
+                path -> sjis, (path, bytes) -> FileChangeSupport.explicitResourceCharset(strictFile, bytes));
+        require(Boolean.FALSE.equals(refused.get("success")) && java.util.Arrays.equals(extended, Files.readAllBytes(r)),
+                "an explicitly chosen Shift_JIS file must not silently edit Windows-only byte sequences");
+
+    }
+
+    private static <T> T charsetResource(Class<T> type, String explicit, org.eclipse.core.resources.IContainer parent) {
+        Object resource = java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getCharset", "getDefaultCharset" -> {
+                        require(args != null && Boolean.FALSE.equals(args[0]), "do not consult implicit encodings");
+                        yield explicit;
+                    }
+                    case "getParent" -> parent;
+                    case "exists" -> true;
+                    default -> throw new AssertionError("unexpected Eclipse lookup: " + method);
+                });
+        return type.cast(resource);
     }
 
     private static void liveMultipleTurnsAndThreadIsolation() throws Exception {

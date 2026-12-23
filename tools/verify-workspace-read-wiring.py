@@ -47,7 +47,7 @@ require(view, (
     "workspaceAndEclipseTools(settings, availableTools)",
     "workspaceAndEclipseTools(store, available)",
     "WorkspaceReadTools.definitions()", "WorkspaceReadTools.handles(request)",
-    "scope, tool, arguments, FileChangeSupport::workspaceCharset)",
+    "scope, tool, arguments, FileChangeSupport::workspaceCharset, FileChangeSupport::explicitWorkspaceCharset)",
     "WorkspaceEditTools.definitions()", "WorkspaceEditTools.handles(request)",
     "WorkspaceReadCommandApprovals.automaticResponse(",
     '"workspace-read-v1|svn-tools-v2|"',
@@ -58,7 +58,7 @@ require(coordinator, (
     "WorkspaceReadTools.handles(request)",
     "WorkspaceReadTools.execute(",
     "WorkspaceEditTools.execute(",
-    "run.submission.scope(), tool, args, FileChangeSupport::workspaceCharset)",
+    "run.submission.scope(), tool, args, FileChangeSupport::workspaceCharset, FileChangeSupport::explicitWorkspaceCharset)",
     "WorkspaceReadCommandApprovals.automaticResponse(",
     "awaitUserDecision(run, request)",
 ), "background run routing")

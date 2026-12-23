@@ -14,7 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -90,6 +90,12 @@ public final class WorkspaceEditTools {
      */
     public static Map<String, Object> execute(ProjectScope scope, String tool, Map<String, Object> arguments,
             Function<Path, Charset> eclipseCharset) {
+        return execute(scope, tool, arguments, eclipseCharset, null);
+    }
+
+    /** Explicit file/folder/project settings override guesses; inherited defaults are only hints. */
+    public static Map<String, Object> execute(ProjectScope scope, String tool, Map<String, Object> arguments,
+            Function<Path, Charset> defaultCharset, java.util.function.BiFunction<Path, byte[], Charset> explicitCharset) {
         if (scope == null || scope.workspaceRoot() == null) {
             return failure("Eclipse workspace root is not available");
         }
@@ -121,7 +127,7 @@ public final class WorkspaceEditTools {
             });
             lock.lock();
             try {
-                return edit(path, file, edits, eclipseCharset);
+                return edit(path, file, edits, defaultCharset, explicitCharset);
             } finally {
                 lock.unlock();
                 LOCKS.computeIfPresent(file, (key, current) -> --current.users == 0 ? null : current);
@@ -140,13 +146,16 @@ public final class WorkspaceEditTools {
 
     /** Runs while the lock of {@code file}, the real path of {@code path}, is held. */
     private static Map<String, Object> edit(Path path, Path file, List<Object> edits,
-            Function<Path, Charset> eclipseCharset) throws IOException {
+            Function<Path, Charset> defaultCharset, java.util.function.BiFunction<Path, byte[], Charset> explicitCharset) throws IOException {
         if (!sameTarget(path, file)) {
             return changedDuringEdit(path);
         }
         byte[] original = readBounded(file);
-        Decoded decoded = decode(original, charsetOrNull(eclipseCharset, path));
+        Charset explicit = explicitCharset == null ? null : explicitCharset.apply(path, original);
+        Decoded decoded = decode(original, explicit, explicit == null ? charsetOrNull(defaultCharset, path) : null);
         if (decoded == null) {
+            if (explicit != null) return failure("Contents conflict with the explicitly configured Eclipse encoding "
+                    + explicit.displayName() + ". The file was not changed.");
             return failure("Cannot determine the character encoding safely (not valid UTF-8, the Eclipse "
                     + "file encoding, MS932 or EUC-JP). The file was not changed.");
         }
@@ -177,16 +186,24 @@ public final class WorkspaceEditTools {
             text = replaceAll ? text.replace(from, to) : replaceFirst(text, from, to);
             applied.add("edit " + (index + 1) + ": " + (replaceAll ? count : 1) + " replacement(s)");
         }
+        if (text.equals(decoded.text())) {
+            return success(path + ": no change (" + decoded.label() + ")");
+        }
         byte[] encoded;
         try {
             encoded = encode(text, decoded);
+            if (!Arrays.equals(original, encode(decoded.text(), decoded))) {
+                encoded = preserveOriginalBytes(original, decoded, text);
+            }
+            // Some encoders accept compatibility characters without round-tripping them.
+            if (encoded == null || !text.equals(strict(decoded.charset(), encoded, decoded.bom() ? 3 : 0))) {
+                return failure("This edit cannot preserve the original bytes or characters in " + decoded.label()
+                        + ". Use a narrower edit or review the file in Eclipse. The file was not changed.");
+            }
         } catch (CharacterCodingException unmappable) {
             return failure("The new text contains characters that " + decoded.label() + " cannot represent "
                     + "(for example emoji or characters outside JIS). Use escapes or other characters. "
                     + "The file was not changed.");
-        }
-        if (java.util.Arrays.equals(encoded, original)) {
-            return success(path + ": no change (" + decoded.label() + ")");
         }
         if (!replaceUnchanged(path, file, original, encoded)) {
             return changedDuringEdit(path);
@@ -200,72 +217,95 @@ public final class WorkspaceEditTools {
     }
 
     /**
-     * Valid non-ASCII UTF-8 is unambiguous and always wins. Otherwise the Eclipse
-     * encoding is authoritative when it decodes the bytes strictly, followed by
-     * MS932 and EUC-JP. Lossy decoding is never used for writing.
+     * An explicit Eclipse resource charset is authoritative; implicit defaults are only hints.
+     * Guess only without an explicit setting. A contradictory BOM must not silently convert a file.
      */
-    static Decoded decode(byte[] bytes, Charset eclipseCharset) {
+    static Decoded decode(byte[] bytes, Charset explicit, Charset hint) {
         boolean bom = bytes.length >= 3 && (bytes[0] & 0xFF) == 0xEF
                 && (bytes[1] & 0xFF) == 0xBB && (bytes[2] & 0xFF) == 0xBF;
-        if (bom) {
-            String text = strict(StandardCharsets.UTF_8, bytes, 3);
-            return text == null ? null : new Decoded(text, StandardCharsets.UTF_8, true, "UTF-8 with BOM");
+        if (bom && explicit != null && !StandardCharsets.UTF_8.equals(explicit)) {
+            return null;
         }
-        String utf8 = strict(StandardCharsets.UTF_8, bytes, 0);
-        boolean ascii = true;
-        for (byte value : bytes) {
-            if (value < 0) {
-                ascii = false;
-                break;
-            }
+        List<Charset> candidates;
+        if (explicit != null || bom) {
+            candidates = List.of(bom ? StandardCharsets.UTF_8 : explicit);
+        } else {
+            // Content type and workspace defaults may be wrong. Keep the legacy BOM/UTF-8
+            // detection for non-ASCII text; new text in an ASCII file follows the Eclipse hint.
+            boolean ascii = true;
+            for (byte b : bytes) if (b < 0) { ascii = false; break; }
+            candidates = new ArrayList<>();
+            if (!ascii || hint == null) candidates.add(StandardCharsets.UTF_8);
+            if (hint != null && !candidates.contains(hint)) candidates.add(hint);
+            if (ascii && !candidates.contains(StandardCharsets.UTF_8)) candidates.add(StandardCharsets.UTF_8);
+            if (!candidates.contains(MS932)) candidates.add(MS932);
+            if (!candidates.contains(EUC_JP)) candidates.add(EUC_JP);
         }
-        if (utf8 != null && !ascii) {
-            return new Decoded(utf8, StandardCharsets.UTF_8, false, "UTF-8");
-        }
-        if (ascii) {
-            // New non-ASCII text must follow the encoding Eclipse expects for this file.
-            Charset target = eclipseCharset == null ? StandardCharsets.UTF_8 : eclipseCharset;
-            return new Decoded(utf8, target, false, label(target) + " (file is currently ASCII only)");
-        }
-        LinkedHashSet<Charset> candidates = new LinkedHashSet<>();
-        if (eclipseCharset != null && !StandardCharsets.UTF_8.equals(eclipseCharset)) {
-            candidates.add(eclipseCharset);
-        }
-        candidates.add(MS932);
-        candidates.add(EUC_JP);
-        for (Charset candidate : candidates) {
-            String text = strict(candidate, bytes, 0);
+        for (Charset charset : candidates) {
+            String text = strict(charset, bytes, bom ? 3 : 0);
             if (text != null) {
-                return new Decoded(text, candidate, false, label(candidate));
+                return new Decoded(text, charset, bom, bom ? "UTF-8 with BOM" : label(charset));
             }
         }
         return null;
     }
 
+    /**
+     * A legacy encoding may have several byte sequences for one character (e.g. Windows-31J).
+     * Keep the untouched prefix and suffix verbatim. If the changed interval itself contains
+     * non-round-trippable bytes, don't guess which spellings the caller intended to retain.
+     */
+    private static byte[] preserveOriginalBytes(byte[] original, Decoded decoded, String changed)
+            throws CharacterCodingException {
+        String source = decoded.text();
+        int first = 0;
+        while (first < source.length() && first < changed.length()
+                && source.charAt(first) == changed.charAt(first)) first++;
+        int oldEnd = source.length(), newEnd = changed.length();
+        while (oldEnd > first && newEnd > first
+                && source.charAt(oldEnd - 1) == changed.charAt(newEnd - 1)) {
+            oldEnd--;
+            newEnd--;
+        }
+        Charset cs = decoded.charset();
+        if (decoded.bom()) return null; // Valid UTF-8 with BOM already round-trips exactly.
+        byte[] prefix = encodeBody(source.substring(0, first), cs);
+        byte[] suffix = encodeBody(source.substring(oldEnd), cs);
+        int left = prefix.length, right = original.length - suffix.length;
+        if (left > right || !source.substring(0, first).equals(strict(cs, original, 0, left))
+                || !source.substring(oldEnd).equals(strict(cs, original, right, original.length))) return null;
+        byte[] oldMiddle = encodeBody(source.substring(first, oldEnd), cs);
+        if (!Arrays.equals(original, left, right, oldMiddle, 0, oldMiddle.length)) return null;
+        byte[] middle = encodeBody(changed.substring(first, newEnd), cs);
+        byte[] result = Arrays.copyOf(original, left + middle.length + suffix.length);
+        System.arraycopy(middle, 0, result, left, middle.length);
+        System.arraycopy(original, right, result, left + middle.length, suffix.length);
+        return result;
+    }
+
     private static String label(Charset charset) {
-        if (MS932.equals(charset) || "Shift_JIS".equalsIgnoreCase(charset.name())) {
+        if (MS932.equals(charset)) {
             return "MS932 (Shift_JIS)";
         }
         return charset.displayName();
     }
 
     private static String strict(Charset charset, byte[] bytes, int offset) {
+        return strict(charset, bytes, offset, bytes.length);
+    }
+
+    private static String strict(Charset charset, byte[] bytes, int offset, int end) {
         try {
             return charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes, offset, bytes.length - offset)).toString();
+                    .decode(ByteBuffer.wrap(bytes, offset, end - offset)).toString();
         } catch (CharacterCodingException error) {
             return null;
         }
     }
 
     static byte[] encode(String text, Decoded decoded) throws CharacterCodingException {
-        CharsetEncoder encoder = decoded.charset().newEncoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT);
-        ByteBuffer buffer = encoder.encode(CharBuffer.wrap(text));
-        byte[] body = new byte[buffer.remaining()];
-        buffer.get(body);
+        byte[] body = encodeBody(text, decoded.charset());
         if (!decoded.bom()) {
             return body;
         }
@@ -275,6 +315,16 @@ public final class WorkspaceEditTools {
         withBom[2] = (byte) 0xBF;
         System.arraycopy(body, 0, withBom, 3, body.length);
         return withBom;
+    }
+
+    private static byte[] encodeBody(String text, Charset charset) throws CharacterCodingException {
+        CharsetEncoder encoder = charset.newEncoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
+        ByteBuffer buffer = encoder.encode(CharBuffer.wrap(text));
+        byte[] body = new byte[buffer.remaining()];
+        buffer.get(body);
+        return body;
     }
 
     static String dominantLineEnding(String text) {

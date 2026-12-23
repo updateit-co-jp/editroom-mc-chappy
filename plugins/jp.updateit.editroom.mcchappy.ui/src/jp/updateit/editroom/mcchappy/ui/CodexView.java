@@ -6058,14 +6058,14 @@ public final class CodexView extends ViewPart
             String tool = JsonValues.string(request.params().get("tool"));
             Map<String, Object> arguments = JsonValues.object(request.params().get("arguments"));
             return CompletableFuture.supplyAsync(() -> WorkspaceReadTools.execute(
-                    scope, tool, arguments, FileChangeSupport::workspaceCharset));
+                    scope, tool, arguments, FileChangeSupport::workspaceCharset, FileChangeSupport::explicitWorkspaceCharset));
         }
         if (WorkspaceEditTools.handles(request)) {
             ProjectScope scope = ownerRun != null ? ownerRun.submission().scope() : approvalProjectScope();
             String tool = JsonValues.string(request.params().get("tool"));
             Map<String, Object> arguments = JsonValues.object(request.params().get("arguments"));
             return CompletableFuture.supplyAsync(() -> WorkspaceEditTools.execute(
-                    scope, tool, arguments, FileChangeSupport::workspaceCharset));
+                    scope, tool, arguments, FileChangeSupport::workspaceCharset, FileChangeSupport::explicitWorkspaceCharset));
         }
         if (SvnToolCalls.handles(request) && ownerRun != null) {
             return SvnToolCalls.handle(ownerRun.submission().scope(), ownerRun.submission().svnCommitAllowed(),

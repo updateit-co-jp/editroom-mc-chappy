@@ -119,6 +119,7 @@ JAVA
 cat > "$STUBS/jp/updateit/editroom/mcchappy/ui/FileChangeSupport.java" <<'JAVA'
 package jp.updateit.editroom.mcchappy.ui;
 final class FileChangeSupport {
+    static java.nio.charset.Charset explicitWorkspaceCharset(java.nio.file.Path path, byte[] bytes) { return null; }
     static java.nio.charset.Charset workspaceCharset(java.nio.file.Path path) {
         return java.nio.charset.StandardCharsets.UTF_8;
     }

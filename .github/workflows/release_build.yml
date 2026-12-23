@@ -75,6 +75,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.plan.outputs.release-version }}
           PRODUCT_VERSION: ${{ steps.plan.outputs.product-version }}
         run: |
+          python3 -B tools/test_offline_update.py -v
           python3 -B tools/collect-build-output.py
           python3 -B tools/verify-release-version.py "$RELEASE_VERSION" "$PRODUCT_VERSION"
           cd dist && sha256sum -c ./*.sha256

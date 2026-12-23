@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import hashlib
 import io
 import sys
 import xml.etree.ElementTree as ET
@@ -338,6 +339,7 @@ def validate_zero_network_installer(path: Path) -> None:
         assert_release_legal_files(archive, f"{root}/payload/mc-chappy/")
         required_scripts = (
             "README.txt",
+            "install-payload.sh",
             "install-macos.command",
             "uninstall-macos.command",
             "install-linux.sh",
@@ -349,6 +351,18 @@ def validate_zero_network_installer(path: Path) -> None:
             entry = f"{root}/{relative}"
             if entry not in names:
                 fail(f"zero-network installer is missing {relative}")
+
+        prefix = f"{root}/payload/mc-chappy/"
+        for entry in archive.infolist():
+            if not entry.filename.startswith(prefix) or entry.is_dir():
+                continue
+            relative = entry.filename[len(prefix):]
+            sidecar = f"{root}/checksums/{relative}.sha256"
+            if archive.namelist().count(sidecar) != 1:
+                fail(f"zero-network installer is missing a unique checksum: {relative}")
+            expected = hashlib.sha256(archive.read(entry)).hexdigest()
+            if archive.read(sidecar).strip() != expected.encode("ascii"):
+                fail(f"zero-network installer has incorrect checksum: {relative}")
 
         validate_feature_jars(archive, names, f"{root}/payload/mc-chappy/eclipse/")
         for bundle_id in OWN_BUNDLES:

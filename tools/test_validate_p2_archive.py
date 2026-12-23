@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import hashlib
 import io
 import tempfile
 import xml.etree.ElementTree as ET
@@ -175,6 +176,7 @@ def create_dropins(path: Path, *, omit_bundle_notice: bool = False, omit_asset: 
 def create_zero_network_installer(path: Path, *, omit_bundle_notice: bool = False, omit_asset: str = "") -> None:
     root = "editroom-mc-chappy-zero-network-installer-1.0.0-dev001"
     scripts = {
+        "install-payload.sh": "#!/bin/sh\n",
         "README.txt": "Zero-network dropins installer\n",
         "install-macos.command": "#!/bin/sh\ncp -R payload/mc-chappy /tmp/eclipse/dropins/mc-chappy\n",
         "uninstall-macos.command": "#!/bin/sh\nrm -rf /tmp/eclipse/dropins/mc-chappy\n",
@@ -193,6 +195,12 @@ def create_zero_network_installer(path: Path, *, omit_bundle_notice: bool = Fals
         for bundle in OWN_BUNDLES:
             archive.writestr(f"{root}/payload/mc-chappy/eclipse/plugins/{bundle}_1.0.0.dev001.jar",
                              real_bundle(bundle, "NOTICE" if omit_bundle_notice else "", omit_asset))
+
+        prefix = f"{root}/payload/mc-chappy/"
+        for entry in list(archive.namelist()):
+            if entry.startswith(prefix):
+                digest = hashlib.sha256(archive.read(entry)).hexdigest()
+                archive.writestr(f"{root}/checksums/{entry[len(prefix):]}.sha256", digest + "\n")
 
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="codex-p2-test-") as temp:

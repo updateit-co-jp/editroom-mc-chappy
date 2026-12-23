@@ -29,3 +29,13 @@ The installer writes:
   <Eclipse installation>/dropins/mc-chappy/eclipse/plugins
 
 To remove the plug-in, run the corresponding uninstall script.
+
+Update safety
+-------------
+Each required plug-in, feature and notice is staged and checked against its
+packaged SHA-256 before the old installation is moved. These checks detect
+incomplete extraction; they do not replace checking the ZIP from its release.
+The installer needs write access to Eclipse and dropins. Keep Eclipse closed.
+If a machine stops mid-update, keep the .mc-chappy-install directory beside
+dropins. If dropins/mc-chappy is missing, restore .mc-chappy-install/previous
+to it before restarting Eclipse. Do not delete the only remaining backup.

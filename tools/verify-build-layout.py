@@ -2028,6 +2028,7 @@ def verify_090_workspace_file_open_policy() -> None:
 def verify_zero_network_installer_sources() -> None:
     required = (
         "installer/README.txt",
+        "installer/install-payload.sh",
         "installer/install-macos.command",
         "installer/uninstall-macos.command",
         "installer/install-linux.sh",
@@ -2051,6 +2052,7 @@ def verify_zero_network_installer_sources() -> None:
             if forbidden in payload:
                 fail(f"zero-network installer must not access network or p2: {relative}: {forbidden}")
     install_text = "\n".join(read(relative) for relative in (
+        "installer/install-payload.sh",
         "installer/install-macos.command",
         "installer/install-linux.sh",
         "installer/install-windows.ps1",

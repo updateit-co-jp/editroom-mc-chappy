@@ -51,7 +51,7 @@ public final class SvnCliXmlParser {
                 List<InfoEntry> out = new ArrayList<>();
                 for(Element e:elements(root,"entry")) {
                     Element c=first(e,"commit");
-                    out.add(new InfoEntry(attr(e,"path"),text(e,"url"),text(e,"root"),text(e,"uuid"),number(e,"revision"),attr(e,"kind"),number(c,"revision"),text(c,"author"),date(c,"date"),text(e,"wcroot-abspath")));
+                    out.add(new InfoEntry(attr(e,"path"),text(e,"url"),text(e,"root"),text(e,"uuid"),infoRevision(e),attr(e,"kind"),number(c,"revision"),text(c,"author"),date(c,"date"),text(e,"wcroot-abspath")));
                 }
                 if (out.isEmpty()) throw new SvnToolException("SVN info returned no working-copy information");
                 yield new InfoResult(List.copyOf(out));
@@ -106,5 +106,11 @@ public final class SvnCliXmlParser {
     private static String text(Element e,String name) { Element x=first(e,name);return x==null?null:x.getTextContent(); }
     private static String attr(Element e,String name) { return e==null||!e.hasAttribute(name)?null:e.getAttribute(name); }
     private static Long number(Element e,String name) { String s=attr(e,name);return s==null||s.isBlank()?null:Long.valueOf(s); }
+    /** svn info prints a (localized) sentence instead of a number for an item that has never been committed. */
+    private static Long infoRevision(Element entry) {
+        String schedule=text(entry,"schedule"),value=attr(entry,"revision");
+        if(("add".equals(schedule)||"replace".equals(schedule))&&value!=null&&!value.matches("[0-9]+"))return null;
+        return number(entry,"revision");
+    }
     private static Instant date(Element e,String name) { String s=text(e,name);return s==null?null:Instant.parse(s); }
 }

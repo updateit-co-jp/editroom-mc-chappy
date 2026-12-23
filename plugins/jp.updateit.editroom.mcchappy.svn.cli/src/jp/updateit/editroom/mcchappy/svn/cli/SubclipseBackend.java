@@ -116,7 +116,7 @@ public final class SubclipseBackend implements SvnBackend {
         String repositoryRoot = null;
         if (r.url() != null) {
             if (!r.operation().readOnly() || r.operation() == SvnOperation.STATUS) throw new SvnToolException("This SVN operation requires local paths");
-            repositoryRoot = string(call(c.adapter, "getInfo", file), "getRepository");
+            repositoryRoot = string(localInfo(c, file), "getRepository");
             remote = c.url(SvnRepositoryTarget.resolve(r.url(), repositoryRoot));
             peg = c.rev(r.repositoryPeg(), "HEAD");
         }
@@ -166,7 +166,7 @@ public final class SubclipseBackend implements SvnBackend {
             String depth = r.depth() == null ? "empty" : r.depth();
             if (r.revision() != null && !r.revision().equals("WORKING")) {
                 if (!depth.equals("empty")) throw new SvnToolException(c.product + " supports historical info at depth empty; use SVN CLI for recursive historical info.");
-                Object local = call(c.adapter, "getInfo", file);
+                Object local = localInfo(c, file);
                 Object row = call(c.adapter, "getInfo", call(local, "getUrl"), c.remoteRev(r.revision(), "BASE", local), c.remoteRev(null, "BASE", local));
                 return new InfoResult(List.of(info(row, file)));
             }
@@ -193,7 +193,7 @@ public final class SubclipseBackend implements SvnBackend {
             String depth = r.depth() == null ? "empty" : r.depth(); Object[] properties;
             if (r.revision() != null) {
                 if (!depth.equals("empty")) throw new SvnToolException(c.product + " supports historical properties at depth empty; use SVN CLI for recursive historical properties.");
-                Object local = call(c.adapter, "getInfo", file);
+                Object local = localInfo(c, file);
                 Object url = call(local, "getUrl");
                 properties = array(call(c.adapter, "getProperties", url, c.remoteRev(r.revision(), "BASE", local), c.remoteRev(null, "BASE", local), false));
             } else properties = array(call(c.adapter, "getProperties", file, !depth.equals("empty")));
@@ -232,7 +232,7 @@ public final class SubclipseBackend implements SvnBackend {
 
     private static InfoEntry repositoryInfoEntry(Object row, String target) throws Exception {
         return new InfoEntry(target, string(row, "getUrlString"), string(row, "getRepository"), string(row, "getUuid"),
-                number(call(row, "getRevision")), nodeKind(row), revision(call(row, "getLastChangedRevision")),
+                revision(call(row, "getRevision")), nodeKind(row), revision(call(row, "getLastChangedRevision")),
                 string(row, "getLastCommitAuthor"), date(call(row, "getLastChangedDate")), null);
     }
     private static InfoResult repositoryInfo(Client c, Object target, Object peg, SvnRequest r, SvnExecutionContext context) throws Exception {
@@ -327,7 +327,7 @@ public final class SubclipseBackend implements SvnBackend {
     private static SvnResult internalDiff(Client c, File file, SvnRequest r, SvnExecutionContext context) throws Exception {
         String from = r.change() == null ? r.revisionFrom() : Long.toString(r.change() > 0 ? r.change() - 1 : -r.change());
         String to = r.change() == null ? r.revisionTo() : Long.toString(r.change() > 0 ? r.change() : -r.change() - 1);
-        Object local = call(c.adapter, "getInfo", file);
+        Object local = localInfo(c, file);
         if (r.summarize()) {
             List<SummaryItem> out = new ArrayList<>();
             for (Object row : array(call(c.adapter, "diffSummarize", call(local, "getUrl"), c.remoteRev(null, "BASE", local),
@@ -354,8 +354,7 @@ public final class SubclipseBackend implements SvnBackend {
                 if (!PathSecurity.isWithin(file.toPath(), child.toPath()))
                     throw new SvnToolException(c.product + " diff target resolves outside the selected directory");
                 if (++count > 2000) throw new SvnToolException(c.product + " diff exceeds the file limit; use SVN CLI");
-                Object identity = call(c.adapter, "getInfo", child);
-                patch.append(filePatch(c, child, r, context, identity, from, to));
+                patch.append(filePatch(c, child, r, context, localInfo(c, child), from, to));
                 if (patch.length() > SvnOutputLimiter.MAX_RAW_BYTES) throw new SvnToolException("SVN diff exceeds the input limit");
             }
             return new DiffResult(patch.toString());
@@ -376,14 +375,41 @@ public final class SubclipseBackend implements SvnBackend {
         return rows.values();
     }
 
+    /** What the working copy was scheduled from; url and revision are arguments for repository reads. */
+    private record Base(Object url, Object revision, boolean copied) { }
+
+    /** Null when nothing committed exists to compare with. */
+    private static Base base(Client c, File file, Object local) throws Exception {
+        String schedule = string(local, "getSchedule");
+        Object source = call(local, "getCopyUrl");
+        if (source != null) return new Base(source, call(local, "getCopyRev"), true);
+        if (schedule.equals("add") || schedule.equals("replace")) return null;
+        boolean copied = false;
+        for (Object row : array(call(c.adapter, "getStatus", file, false, true, false, true, false, null)))
+            if (file.equals(call(row, "getFile"))) copied = (Boolean) call(row, "isCopied");
+        if (!copied) return new Base(call(local, "getUrl"), call(local, "getRevision"), false);
+        // Only the root of a copied directory names its source, and the item's own URL does not exist yet.
+        for (File parent = file.getParentFile(); parent != null; parent = parent.getParentFile()) {
+            Object info = localInfo(c, parent);
+            if ((source = call(info, "getCopyUrl")) == null) continue;
+            String relative = parent.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/');
+            return new Base(c.url(SvnRepositoryTarget.child(source.toString(), relative)), call(info, "getCopyRev"), true);
+        }
+        throw new SvnToolException("Cannot find the copy source of " + file);
+    }
+
     private static String filePatch(Client c, File file, SvnRequest r, SvnExecutionContext context, Object local, String from, String to) throws Exception {
         // Unlike native SVN, Java file streams follow symlinks. Do not read a link target as working content.
         for (Path check = file.toPath().toAbsolutePath(); check != null; check = check.getParent())
             if (Files.isSymbolicLink(check)) throw new SvnToolException("Use SVN CLI to diff symbolic links");
         boolean directory = nodeKind(local).equals("dir");
         byte[] before = new byte[0], after = new byte[0];
+        boolean againstBase = from == null || from.equals("BASE");
+        Base base = againstBase ? base(c, file, local) : null;
         if (!directory) {
-            try (InputStream in = (InputStream) call(c.adapter, "getContent", file, c.rev(from, "BASE"))) {
+            // The adapter returns no content for the BASE of a copied file and fails for a replaced one.
+            if (againstBase && base != null && base.copied()) before = repositoryContent(c, base.url(), base.revision(), base.revision());
+            else if (!againstBase || base != null) try (InputStream in = (InputStream) call(c.adapter, "getContent", file, c.rev(from, "BASE"))) {
                 before = in.readNBytes(SvnOutputLimiter.MAX_RAW_BYTES + 1);
             }
             if (to == null) {
@@ -397,10 +423,13 @@ public final class SubclipseBackend implements SvnBackend {
         for (byte[] bytes : List.of(before, after)) for (byte b : bytes) if (b == 0) throw new SvnToolException("Binary diff is unavailable");
         StringBuilder patch = new StringBuilder(SvnInternalDiff.unified(file.toString(), new String(before, context.textCharset(file.toPath())),
                 new String(after, context.textCharset(file.toPath()))));
+        if (againstBase && base == null && string(local, "getSchedule").equals("replace"))
+            patch.insert(0, "Replaced; the previously committed content is not shown: " + file + "\n");
         if (!r.ignoreProperties()) {
             Object url = call(local, "getUrl");
-            boolean hasBase = from != null || number(call(local, "getRevision")) > 0;
-            Map<String, String> oldProperties = hasBase ? propertyMap(array(call(c.adapter, "getProperties", url, c.remoteRev(from, "BASE", local), c.remoteRev(null, "BASE", local), false))) : Map.of();
+            Map<String, String> oldProperties = Map.of();
+            if (!againstBase) oldProperties = propertyMap(array(call(c.adapter, "getProperties", url, c.remoteRev(from, "BASE", local), c.remoteRev(null, "BASE", local), false)));
+            else if (base != null && number(base.revision()) > 0) oldProperties = propertyMap(array(call(c.adapter, "getProperties", base.url(), base.revision(), base.revision(), false)));
             Map<String, String> newProperties = to == null && !Files.exists(file.toPath()) ? Map.of() : propertyMap(to == null ? array(call(c.adapter, "getProperties", file, false))
                     : array(call(c.adapter, "getProperties", url, c.remoteRev(to, "BASE", local), c.remoteRev(null, "BASE", local), false)));
             Set<String> names = new TreeSet<>(oldProperties.keySet()); names.addAll(newProperties.keySet());
@@ -426,12 +455,18 @@ public final class SubclipseBackend implements SvnBackend {
         return result;
     }
 
+    /** Reads the working copy only. getInfo(File) also asks the repository, which fails for an item that is not committed yet. */
+    private static Object localInfo(Client c, File file) throws Exception {
+        Object[] rows = array(call(c.adapter, "getInfo", file, false));
+        if (rows.length == 0) throw new SvnToolException("SVN returned no working-copy information for " + file);
+        return rows[0];
+    }
     private static InfoEntry info(Object row, File file) throws Exception {
         Path root = file.toPath().toAbsolutePath();
         if (!Files.isDirectory(root)) root = root.getParent();
         while (root != null && !Files.isDirectory(root.resolve(".svn"))) root = root.getParent();
         return new InfoEntry(file.toString(), string(row, "getUrlString"), string(row, "getRepository"), string(row, "getUuid"),
-                number(call(row, "getRevision")), nodeKind(row), revision(call(row, "getLastChangedRevision")),
+                revision(call(row, "getRevision")), nodeKind(row), revision(call(row, "getLastChangedRevision")),
                 string(row, "getLastCommitAuthor"), date(call(row, "getLastChangedDate")), root == null ? null : root.toString());
     }
     private static boolean atDepth(Path base, Path target, String depth, boolean directory) {
@@ -500,11 +535,15 @@ public final class SubclipseBackend implements SvnBackend {
         Object remoteRev(String value, String fallback, Object info) throws Exception {
             value = value == null ? fallback : value;
             return switch (value) {
-                case "BASE", "WORKING" -> call(info, "getRevision");
-                case "COMMITTED" -> call(info, "getLastChangedRevision");
-                case "PREV" -> rev(Long.toString(number(call(info, "getLastChangedRevision")) - 1), "BASE");
+                case "BASE", "WORKING" -> committed(call(info, "getRevision"));
+                case "COMMITTED" -> committed(call(info, "getLastChangedRevision"));
+                case "PREV" -> rev(Long.toString(number(committed(call(info, "getLastChangedRevision"))) - 1), "BASE");
                 default -> rev(value, fallback);
             };
+        }
+        private static Object committed(Object revision) throws SvnToolException {
+            if (revision == null) throw new SvnToolException("The SVN target has not been committed yet, so it has no revision to compare or read");
+            return revision;
         }
         @Override public void close() throws Exception { call(manager, "returnSVNClient", adapter); }
     }

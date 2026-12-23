@@ -142,10 +142,7 @@ public final class SubclipseBackend implements SvnBackend {
                     : call(c.adapter, "getContent", remote, c.rev(r.revision(), "HEAD"), peg))) {
                 byte[] bytes = in.readNBytes(SvnOutputLimiter.MAX_RAW_BYTES + 1);
                 if (bytes.length > SvnOutputLimiter.MAX_RAW_BYTES) throw new SvnToolException("SVN content exceeds the input limit");
-                for (byte b : bytes) if (b == 0) return new TextResult("", true);
-                String[] lines = new String(bytes, context.textCharset(file.toPath())).split("\\R", -1);
-                int start = Math.min(lines.length, r.startLine() - 1), end = Math.min(lines.length, start + r.maxLines());
-                return new TextResult(String.join("\n", Arrays.copyOfRange(lines, start, end)), false);
+                return SvnCatText.read(bytes, context.textCharset(file.toPath()), r.startLine(), r.maxLines());
             }
         }
         case STATUS: {

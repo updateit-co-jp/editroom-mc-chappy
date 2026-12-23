@@ -80,10 +80,7 @@ public final class SvnCliBackend implements SvnManagedBackend {
         return result;
     }
     private static SvnResult text(byte[] bytes,SvnResolvedRequest resolved,SvnExecutionContext context) {
-        for(byte b:bytes)if(b==0)return new SvnResult.TextResult("",true);
-        String[] lines=new String(bytes,context.textCharset(resolved.path())).split("\\R",-1);
-        int start=Math.min(lines.length,resolved.request().startLine()-1),end=Math.min(lines.length,start+resolved.request().maxLines());
-        return new SvnResult.TextResult(String.join("\n",java.util.Arrays.copyOfRange(lines,start,end)),false);
+        return SvnCatText.read(bytes, context.textCharset(resolved.path()), resolved.request().startLine(), resolved.request().maxLines());
     }
     /** Only the managed/packaged runtime ships its own CA bundle; a user-installed client keeps its system trust store. */
     private static Path certificate(Path executable) {

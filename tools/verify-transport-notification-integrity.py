@@ -73,7 +73,7 @@ def main():
         sources = sorted((source_root / "plugins/jp.updateit.editroom.mcchappy.core/src").rglob("*.java"))
         ui = source_root / "plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui"
         sources += [ui / (name + ".java") for name in UI_SOURCES]
-        for dependency in ("WorkspaceChangeCapture", "SvnCallRegistry", "SvnToolCalls", "TeamTurnLink"):
+        for dependency in ("WorkspaceChangeCapture", "SvnCallRegistry", "SvnToolCalls", "TeamTurnLink", "ThreadPropertyFile"):
             implementation = ui / (dependency + ".java")
             if implementation.is_file():
                 sources.append(implementation)

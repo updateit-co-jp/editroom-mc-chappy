@@ -53,17 +53,11 @@ final class WorkspaceProjectScope {
     }
 
     static String encode(List<String> names) {
-        if (names == null || names.isEmpty()) {
-            return "";
-        }
-        return String.join("\n", names.stream().filter(name -> name != null && !name.isBlank()).distinct().sorted().toList());
+        return WorkingProjectNames.encode(names);
     }
 
     static List<String> decode(String value) {
-        if (value == null || value.isBlank()) {
-            return List.of();
-        }
-        return value.lines().map(String::trim).filter(name -> !name.isEmpty()).distinct().sorted().toList();
+        return WorkingProjectNames.decode(value);
     }
 
     private static List<ProjectRoot> availableProjects(IWorkspaceRoot root) {

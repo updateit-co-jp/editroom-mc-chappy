@@ -1,12 +1,7 @@
 package jp.updateit.editroom.mcchappy.ui;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
@@ -19,52 +14,34 @@ final class ThreadSettingsStore {
     private static final int MAX_ENTRIES = 2_000;
     private static final String SEPARATOR = ".";
 
-    private final Path file;
-    private final Properties values = new Properties();
-    private boolean loaded;
+    private final ThreadPropertyFile file;
 
     ThreadSettingsStore(Path file) {
         if (file == null) {
             throw new IllegalArgumentException("Thread settings store path must not be null");
         }
-        this.file = file.toAbsolutePath().normalize();
+        this.file = ThreadPropertyFile.open(file, "thread model settings");
     }
 
-    synchronized Optional<Settings> get(String threadId) {
+    Optional<Settings> get(String threadId) {
         if (threadId == null || threadId.isBlank()) {
             return Optional.empty();
         }
-        ensureLoaded();
-        return decode(values.getProperty(threadId));
+        return decode(file.get(threadId));
     }
 
-    synchronized void put(String threadId, String model, String reasoningEffort) {
+    void put(String threadId, String model, String reasoningEffort) {
         if (threadId == null || threadId.isBlank() || model == null || model.isBlank()) {
             return;
         }
-        ensureLoaded();
-        values.setProperty(threadId, encode(new Settings(model, reasoningEffort, System.currentTimeMillis())));
-        prune();
-        save();
+        file.update(values -> {
+            values.setProperty(threadId, encode(new Settings(model, reasoningEffort, System.currentTimeMillis())));
+            prune(values);
+            return true;
+        });
     }
 
-    private void ensureLoaded() {
-        if (loaded) {
-            return;
-        }
-        loaded = true;
-        if (!Files.isRegularFile(file)) {
-            return;
-        }
-        try (InputStream input = Files.newInputStream(file)) {
-            values.load(input);
-        } catch (IOException | IllegalArgumentException error) {
-            CodexPlugin.logError("Unable to read saved Codex thread settings", error);
-            values.clear();
-        }
-    }
-
-    private void prune() {
+    private static void prune(Properties values) {
         if (values.size() <= MAX_ENTRIES) {
             return;
         }
@@ -77,28 +54,6 @@ final class ThreadSettingsStore {
         int removeCount = entries.size() - MAX_ENTRIES;
         for (int index = 0; index < removeCount; index++) {
             values.remove(entries.get(index).threadId());
-        }
-    }
-
-    private void save() {
-        try {
-            Path parent = file.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-            try (OutputStream output = Files.newOutputStream(temporary)) {
-                values.store(output, "EDITROOM-mc-chappy thread model settings");
-            }
-            try {
-                Files.move(temporary, file,
-                        StandardCopyOption.REPLACE_EXISTING,
-                        StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException atomicMoveFailure) {
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (IOException error) {
-            CodexPlugin.logError("Unable to save Codex thread settings", error);
         }
     }
 

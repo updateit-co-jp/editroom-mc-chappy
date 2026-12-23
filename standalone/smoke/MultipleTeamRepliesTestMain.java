@@ -86,6 +86,19 @@ public final class MultipleTeamRepliesTestMain {
         require(links.size() == 3, "Only this lead's links must be returned, got " + links.size());
         require(links.get(0).equals(worker) && links.get(1).equals(advisor),
                 "Links must be returned oldest first and survive a restart");
+        // Far more links than milliseconds, half of them added after a restart.
+        Path busyFile = dir.resolve("busy.properties");
+        List<String> added = new java.util.ArrayList<>();
+        for (int part = 0; part < 2; part++) {
+            MultipleTeamTranscriptStore busy = new MultipleTeamTranscriptStore(busyFile);
+            for (int i = 0; i < 100; i++) {
+                String turn = "turn-" + part + "-" + i;
+                busy.put(new TeamTurnLink("busy-lead", "lead-turn", "child", turn, false, "Worker"));
+                added.add(turn);
+            }
+        }
+        require(new MultipleTeamTranscriptStore(busyFile).linksFor("busy-lead").stream()
+                .map(TeamTurnLink::childTurnId).toList().equals(added), "Links added together must keep their order");
         require("Worker: a/b c".equals(links.get(2).label()),
                 "Separators and newlines in labels must not corrupt the ledger");
         require(new MultipleTeamTranscriptStore(file).linksFor("nobody").isEmpty(),

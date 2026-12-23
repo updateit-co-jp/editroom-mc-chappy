@@ -32,26 +32,53 @@ section { border-top: 1px solid var(--rule); padding-block: 1.5rem; }
 .status, .notice { color: var(--muted); }
 dt { margin-top: 1rem; font-weight: 700; }
 dd { margin-left: 0; }
-footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 2.25rem; }
+footer { border-top: 1px solid var(--rule); color: var(--muted); padding-block: 1.5rem 2.25rem; }
 a { color: var(--accent); }
 
-/* The supplied SVG follows the page color scheme. */
-.editroom-signature {
+/* Shared EDITROOM footer: keep the markup and these rules the same on every EDITROOM site.
+   The supplied SVG follows the page color scheme. */
+.editroom {
+  display: block;
+  font-size: .875rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.editroom__about,
+.editroom__products {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .35rem .55rem;
-  margin: 0 0 .5rem;
-  font-size: .83rem;
-  line-height: 1.35;
+  gap: .25rem .6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.editroom-signature__mark {
-  display: inline-flex;
-}
-.editroom-signature__mark img {
+.editroom__about img {
   display: block;
-  width: 7rem;
+  width: 6rem;
   height: auto;
+}
+.editroom__products {
+  gap: 0 1rem;
+  margin-top: .35rem;
+}
+.editroom .editroom__products a {
+  display: inline-block;
+  min-height: 0;
+  padding-block: .35rem;
+  color: inherit;
+  font-weight: inherit;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.editroom__products a:hover {
+  text-decoration-thickness: 2px;
+}
+.footer-product {
+  margin: 1rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+  font-size: .8rem;
 }
 
 .repo-url {
@@ -59,12 +86,4 @@ a { color: var(--accent); }
   padding: .7rem .85rem;
   overflow-wrap: anywhere;
   border: 1px solid var(--rule);
-}
-.group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1rem;
-  margin: 0 0 1rem;
-  padding: 0;
-  list-style: none;
 }

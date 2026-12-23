@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<site>
+   <feature id="jp.updateit.editroom.mcchappy.feature">
+      <category name="jp.updateit.editroom.mcchappy.category"/>
+   </feature>
+   <feature id="jp.updateit.editroom.mcchappy.fonts.feature">
+      <category name="jp.updateit.editroom.mcchappy.fonts.category"/>
+   </feature>
+   <category-def name="jp.updateit.editroom.mcchappy.fonts.category" label="EDITROOM-mc-chappy - Optional Fonts">
+      <description>Optional conversation fonts for EDITROOM-mc-chappy.</description>
+   </category-def>
+   <category-def name="jp.updateit.editroom.mcchappy.category" label="EDITROOM-mc-chappy">
+      <description>Eclipse client for the OpenAI Codex App Server.</description>
+   </category-def>
+</site>

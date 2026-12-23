@@ -1,0 +1,36 @@
+EDITROOM-mc-chappy
+Copyright (c) 2026 update it, Inc.
+
+The project's original plug-in source and build/support code are available
+under the MIT License (see LICENSE). Third-party material is not relicensed.
+
+Codex App Server protocol provenance
+------------------------------------
+OpenAI Codex
+Copyright 2025 OpenAI
+
+The checked-in protocol projection and its generated Java DTOs select and
+adapt the OpenAI Codex App Server protocol for use in this plug-in. The
+projection and generated DTOs are distributed under Apache License 2.0;
+see LICENSES/Apache-2.0.txt. Upstream examples or excerpts reproduced in
+protocol and audit documentation retain their upstream terms.
+
+Upstream version used for the compatibility check: Codex CLI 0.163.0
+Upstream project and original notices:
+https://github.com/openai/codex/blob/rust-v0.163.0/NOTICE
+https://github.com/openai/codex/blob/rust-v0.163.0/LICENSE
+
+Test fixtures
+-------------
+standalone/schema-fixture/*.json are minimal JSON Schema files written for
+this project's compatibility tests. They are not copies of upstream files and
+are covered by the MIT License. Do not replace them with upstream-generated
+schemas without adding the Apache-2.0 attribution above.
+
+Codex Transcript Mono
+---------------------
+The optional font bundle contains renamed WOFF2 versions of UDEV Gothic NF v2.2.0
+under the SIL Open Font License 1.1. See fonts/NOTICES.txt inside that
+bundle for the font license, copyright and symbol-source notices.
+
+See THIRD_PARTY_NOTICES.md for separately installed runtimes and attribution.

@@ -1,0 +1,25 @@
+{
+  "title": "ThreadListResponse",
+  "type": "object",
+  "properties": {
+    "data": {"type": "array", "items": {"$ref": "#/definitions/Thread"}},
+    "nextCursor": {"type": ["string", "null"]},
+    "backwardsCursor": {"type": ["string", "null"]}
+  },
+  "definitions": {
+    "Thread": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "preview": {"type": "string"},
+        "name": {"type": "string"},
+        "modelProvider": {"type": "string"},
+        "cwd": {"type": "string"},
+        "createdAt": {"type": "integer"},
+        "updatedAt": {"type": "integer"},
+        "recencyAt": {"type": "integer"},
+        "turns": {"type": "array", "items": {"type": "object"}}
+      }
+    }
+  }
+}

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feature
+      id="jp.updateit.editroom.mcchappy.feature"
+      label="EDITROOM-mc-chappy"
+      version="1.0.0.qualifier"
+      provider-name="update it, Inc."
+      plugin="jp.updateit.editroom.mcchappy.ui">
+
+   <description url="https://www.updateit.co.jp/">
+      Independent plug-in for using the OpenAI Codex App Server in Eclipse IDE. Developed by update it, Inc. https://www.updateit.co.jp/ (crossnote: https://www.updateit.co.jp/crossnote/)
+   </description>
+
+   <copyright>
+      Copyright (c) 2026 update it, Inc.
+   </copyright>
+
+   <license url="https://spdx.org/licenses/MIT.html">
+The MIT License below applies to the original project code. The Codex App Server protocol projection and generated Java DTOs are Apache-2.0; see NOTICE and LICENSES/Apache-2.0.txt in the distribution.
+The optional Codex Transcript Mono fonts are available under separate terms in the UDEV Gothic NF feature.
+
+MIT License
+
+Copyright (c) 2026 update it, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+   </license>
+
+
+   <plugin
+         id="jp.updateit.editroom.mcchappy.core"
+         download-size="0"
+         install-size="0"
+         version="0.0.0"
+         unpack="false"/>
+
+   <plugin
+         id="jp.updateit.editroom.mcchappy.ui"
+         download-size="0"
+         install-size="0"
+         version="0.0.0"
+         unpack="false"/>
+
+   <plugin
+         id="jp.updateit.editroom.mcchappy.tools.eclipse"
+         download-size="0"
+         install-size="0"
+         version="0.0.0"
+         unpack="false"/>
+
+   <plugin id="jp.updateit.editroom.mcchappy.svn.cli" version="0.0.0" unpack="false"/>
+</feature>

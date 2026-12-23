@@ -1,0 +1,329 @@
+package jp.updateit.editroom.mcchappy.ui;
+
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.eclipse.jface.preference.IPreferenceStore;
+import jp.updateit.editroom.mcchappy.core.*;
+import jp.updateit.editroom.mcchappy.core.ThreadHistoryPage.Entry;
+import jp.updateit.editroom.mcchappy.core.dto.generated.ProtocolDtos.ThreadSnapshot;
+
+/** Real send/history code + real coordinator, with queued widget callbacks. */
+public final class NewThreadSendHarness implements CodexTurnCoordinator.Observer {
+    private static final int MAX_PROMPT_CHARS = 200_000, MAX_MESSAGE_CHARS = 1_000_000;
+    private static final Path CWD = Path.of(".").toAbsolutePath().normalize();
+    private static final ProjectScope SCOPE = new ProjectScope(CWD,
+            List.of(new ProjectScope.ProjectRoot("project", CWD)), true);
+    private final Map<String,String> renamedThreadTitles = new ConcurrentHashMap<>();
+    private final Set<String> archivedThreadIds = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean threadMaintenanceBusy = new AtomicBoolean();
+    private final Object runDisplayLock = new Object();
+    private final ArrayList<Attachment> attachments = new ArrayList<>();
+    private final ArrayList<Worker> workers = new ArrayList<>();
+    private final ArrayDeque<Runnable> uiTasks = new ArrayDeque<>();
+    private final CodexTurnCoordinator turns = new CodexTurnCoordinator(scope -> {
+        Worker worker = new Worker("thread-" + workers.size()); workers.add(worker); return worker;
+    });
+    private CodexTurnCoordinator.Run selectedRun;
+    private String threadId, turnId, archivedReadOnlyThreadId, resumedPlanText, threadToolSignature;
+    private String desiredModelId, desiredReasoningEffort, activeTurnMode, serviceTierOverride;
+    private String mode = "plan", status;
+    private Path currentCwd;
+    private boolean reasoningEffortSelectionInitialized, runSnapshotAwaitingReady, turnPresentationActive;
+    private boolean failResizeOnce;
+    private long displayEpoch, selectedRunSequence;
+    private final Text prompt = new Text(), historyStatus = new Text();
+    private final Button sendButton = new Button(), stopButton = new Button();
+    private static final int HISTORY_FILTER_ARCHIVED = 2;
+    private final Combo historyFilterCombo = new Combo();
+    private boolean historyRecentOnly() { return historyFilterCombo.getSelectionIndex() == 0; }
+    private final Table historyTable = new Table(), attachmentsTable = new Table();
+    private final Renderer chatRenderer = new Renderer();
+    private final FileChanges fileChanges = new FileChanges();
+    private final TurnLatencyTracker turnLatency = new TurnLatencyTracker();
+    private final EclipseToolSupport eclipseTools = null;
+
+    NewThreadSendHarness() { turns.addObserver(this); }
+
+    // __VIEW_METHODS__
+
+    private ProjectScope currentProjectScope() { return SCOPE; }
+    private String selectedMode() { return mode; }
+    private AgentMode selectedAgentMode() { return "plan".equals(mode) ? AgentMode.PLAN : AgentMode.AGENT; }
+    private List<String> availableModelIds() { return List.of(); }
+    private Map<String, List<String>> availableModelEfforts() { return Map.of(); }
+    private String multipleHandoffContext() { return null; }
+    private String selectedModel() { return "test-model"; }
+    private String selectedEffort() { return "high"; }
+    private String currentThreadConfigurationSignature(IPreferenceStore store, ProjectScope scope) { return "scope"; }
+    private static List<Map<String,Object>> workspaceAndEclipseTools(IPreferenceStore store, Set<String> available) { return List.of(); }
+    private void rememberLastUsedModel(String model) { }
+    private void rememberLastUsedEffort(String effort) { }
+    private void resetChangedFiles(String message) { }
+    private void showChangedFiles(String id) { }
+    private void startTurnPresentation(String selectedMode) { turnPresentationActive = true; chatRenderer.log.add("THINKING"); }
+    private void completeTurnPresentation(long elapsed) { turnPresentationActive = false; }
+    private void flushPendingTranscriptUpdatesNow() { }
+    private void flushPendingActivityUpdateNow() { }
+    private void addAttachment(Attachment attachment) { attachments.add(attachment); }
+    private void resizeAuxiliaryTable(Table table) {
+        if (failResizeOnce) { failResizeOnce = false; throw new IllegalStateException("injected layout failure"); }
+    }
+    private void setStatus(String message) { status = message; }
+    private void clearPendingStatusUpdate() { }
+    private void showError(String title, Throwable error) { status = title + ": " + error; }
+    private void slashCommandError(String message) { status = message; }
+    private static String safeMessage(Throwable error) { return error.toString(); }
+    private static String formatDate(long epoch) { return Long.toString(epoch); }
+    private static String formatThreadSettings(String model, String effort) { return model + " / " + effort; }
+    private void hideSlashCommandSuggestions() { }
+    private void updateSlashCommandSuggestions() { }
+    private boolean executeSlashCommand(SlashCommandSupport.ParsedCommand command) { return false; }
+    private void steerActiveTurn(String display, String instruction) { throw new AssertionError("Unexpected steer"); }
+    private void drainUi() { while (!uiTasks.isEmpty()) uiTasks.remove().run(); }
+
+    @Override public void onRunReady(CodexTurnCoordinator.Run run, ThreadSession session) {
+        uiTasks.add(() -> { if (selectedRun == run) threadId = run.threadId(); showRunInHistory(run); });
+    }
+    @Override public void onRunNotification(CodexTurnCoordinator.Run run, String method, Map<String,Object> params) { }
+    @Override public void onRunStatus(CodexTurnCoordinator.Run run, String message) { }
+    @Override public void onRunFinished(CodexTurnCoordinator.Run run, Throwable failure) {
+        uiTasks.add(() -> { if (selectedRun == run) applyRunState(run); });
+    }
+    @Override public CompletableFuture<Object> onRunServerRequest(CodexTurnCoordinator.Run run, ServerRequest request) { return null; }
+
+    private record Attachment(String label, String content, Path sourcePath) { }
+    private NewThreadSendHarness getSite() { return this; }
+    private NewThreadSendHarness getShell() { return this; }
+    private static final class MessageDialog {
+        static void openWarning(NewThreadSendHarness view, String title, String message) {
+            view.status = message;
+        }
+    }
+    private static final class Text {
+        private String value = "";
+        String getText() { return value; }
+        void setText(String text) { value = text; }
+    }
+    private static final class Combo {
+        int getSelectionIndex() { return 1; }
+        boolean isDisposed() { return false; }
+    }
+    private static final class Button {
+        private boolean enabled = true, selected;
+        boolean getSelection() { return selected; }
+        boolean isDisposed() { return false; }
+        boolean isEnabled() { return enabled; }
+        void setEnabled(boolean value) { enabled = value; }
+    }
+    private static final class Table {
+        private final List<TableItem> items = new ArrayList<>();
+        private boolean failNextSetText;
+        boolean isDisposed() { return false; }
+        TableItem[] getItems() { return items.toArray(TableItem[]::new); }
+        int getItemCount() { return items.size(); }
+        void removeAll() { items.clear(); }
+    }
+    private static final class TableItem {
+        private final Table owner;
+        private Object data;
+        private String[] text;
+        TableItem(Table table, int style, int index) { owner = table; table.items.add(index, this); }
+        void setText(String[] value) {
+            if (owner.failNextSetText) { owner.failNextSetText = false; throw new IllegalStateException("injected history failure"); }
+            text = value;
+        }
+        Object getData() { return data; }
+        void setData(Object value) { data = value; }
+    }
+    private static final class SWT { private static final int NONE = 0; }
+    private static final class UiMessages { static String text(String key, Object... args) { return key; } }
+    private static final class SlashCommandSupport {
+        private record ParsedCommand() { }
+        static ParsedCommand parse(String text) { return null; }
+        static boolean looksLikeCommand(String text) { return false; }
+    }
+    private static final class Renderer {
+        private final List<String> log = new ArrayList<>();
+        void appendUser(String text) { log.add("USER:" + text); }
+        void appendSystem(String title, String message) { log.add("ERROR:" + title + ": " + message); }
+        void finishStreaming() { }
+        void appendFileChanges(String turn, FileChangeRecord files) { }
+    }
+    private static final class FileChanges {
+        void clearReviews() { }
+        FileChangeRecord filesForTurn(String thread, String turn) {
+            return new FileChangeRecord(TurnFileChanges.SUMMARY_ID, List.of());
+        }
+    }
+
+    private static final class Worker implements CodexTurnCoordinator.Worker {
+        private final String id;
+        private CodexUiService.Listener listener;
+        private int connects, startCalls, closes;
+        private String seenMode;
+        Worker(String id) { this.id = id; }
+        @Override public void addListener(CodexUiService.Listener value) { listener = value; }
+        @Override public CompletableFuture<Void> connect() { connects++; return CompletableFuture.completedFuture(null); }
+        private ThreadSession session() { return ThreadSession.fromMap(Map.of("thread", Map.of("id", id))); }
+        @Override public CompletableFuture<ThreadSession> startThreadSession(Path cwd, String model,
+                List<Map<String,Object>> tools, ProjectScope scope, String tier) { return CompletableFuture.completedFuture(session()); }
+        @Override public CompletableFuture<ThreadSession> resumeThreadSession(String thread, String model, ProjectScope scope) { return CompletableFuture.completedFuture(session()); }
+        @Override public CompletableFuture<Map<String,Object>> startTurn(String thread, String text, Path cwd,
+                String model, String effort, String mode, ProjectScope scope, String tier) {
+            startCalls++; seenMode = mode;
+            listener.onNotification("turn/started", Map.of("threadId", id, "turn", Map.of("id", "turn-1")));
+            return CompletableFuture.completedFuture(Map.of("turn", Map.of("id", "turn-1")));
+        }
+        void complete() { listener.onNotification("turn/completed", Map.of("threadId", id,
+                "turn", Map.of("id", "turn-1", "status", "completed"))); }
+        @Override public CompletableFuture<Map<String,Object>> interrupt(String thread, String turn) { return CompletableFuture.completedFuture(Map.of()); }
+        @Override public CompletableFuture<ThreadSnapshot> readThread(String thread) { return CompletableFuture.completedFuture(session().thread()); }
+        @Override public void close() { closes++; }
+    }
+
+    private static void require(boolean value, String message) { if (!value) throw new AssertionError(message); }
+
+    private static void reproduceOldStartupBug() {
+        NewThreadSendHarness view = new NewThreadSendHarness();
+        view.prompt.setText("Plan this change without editing files");
+        try {
+            view.send();
+            throw new AssertionError("Expected old null-key failure");
+        } catch (NullPointerException expected) {
+            require(view.workers.get(0).connects == 0, "old failure must precede connect");
+            require(view.workers.get(0).startCalls == 0, "old failure must precede turn/start");
+            require(view.turns.runningCount() == 1 && view.selectedRun.busy(), "old phantom slot must remain occupied");
+            require(view.turnPresentationActive && !view.sendButton.enabled, "Thinking/disabled Send reproducer mismatch");
+            require(!view.prompt.getText().isEmpty(), "old draft should not have been cleared");
+            expected.printStackTrace(System.out);
+            System.out.println("OLD BUG REPRODUCED: null thread ID / 0 connect calls / phantom STARTING / draft retained");
+        } finally { view.turns.close(); }
+    }
+
+    private static void newThreadSends(String mode) {
+        NewThreadSendHarness view = new NewThreadSendHarness();
+        view.mode = mode;
+        view.prompt.setText("MULTILINE PROMPT\nwith a plan and code");
+        view.attachments.add(new Attachment("notes", "attached context", null));
+        view.send();
+        require(view.workers.get(0).connects == 1 && view.workers.get(0).startCalls == 1,
+                "a brand-new " + mode + " run must reach turn/start exactly once");
+        require(mode.equals(view.workers.get(0).seenMode), "send changed the collaboration mode");
+        require(view.prompt.getText().isEmpty() && view.attachments.isEmpty(), "accepted send must consume draft/context");
+        require(view.historyTable.getItemCount() == 1, "pending history row missing");
+        require(view.chatRenderer.log.get(0).startsWith("USER:") && "THINKING".equals(view.chatRenderer.log.get(1)),
+                "prompt must precede Thinking");
+        view.drainUi();
+        require(view.historyTable.getItemCount() == 1, "thread/start duplicated the provisional row");
+        view.renamedThreadTitles.put(view.selectedRun.threadId(), "RENAMED");
+        view.showRunInHistory(view.selectedRun);
+        require(view.historyTable.items.get(0).text[0].endsWith("RENAMED"), "saved rename was lost");
+        view.turns.abortBeforeStart(view.selectedRun, new IllegalStateException("late callback"));
+        require(view.selectedRun.busy(), "pre-launch rollback must not stop an already launched worker");
+        view.workers.get(0).complete(); view.drainUi();
+        require(!view.turnPresentationActive && view.sendButton.enabled && !view.stopButton.enabled,
+                "completion must restore Send/Stop and stop Thinking");
+        require(view.turns.runningCount() == 0, "completion leaked a slot");
+        view.turns.close();
+    }
+
+    private static void changedSettingsAndWrongResumeKeepComposer() {
+        NewThreadSendHarness view = new NewThreadSendHarness();
+        try {
+            view.mode = "default";
+            view.threadId = "original";
+            view.threadToolSignature = "previous configuration";
+            view.prompt.setText("Please continue");
+            view.attachments.add(new Attachment("notes", "keep me", null));
+            view.send();
+            require(view.workers.isEmpty() && view.turns.runningCount() == 0
+                            && "view.thread.incompatible.message".equals(view.status),
+                    "a changed configuration must not start a new thread silently");
+            require(view.prompt.getText().equals("Please continue") && view.attachments.size() == 1
+                            && view.chatRenderer.log.isEmpty() && "original".equals(view.threadId),
+                    "a rejected send must preserve the transcript, thread and composer");
+            view.threadToolSignature = "scope";
+            // Worker intentionally returns its own ID rather than 'original'.
+            view.send();
+            view.drainUi();
+            require(view.workers.size() == 1 && view.workers.getFirst().startCalls == 0
+                            && view.workers.getFirst().closes == 1 && view.turns.runningCount() == 0
+                            && view.selectedRun.state() == CodexTurnCoordinator.State.FAILED,
+                    "a mismatched thread/resume must not send or start over");
+            require("original".equals(view.threadId) && view.prompt.getText().equals("Please continue")
+                            && view.attachments.size() == 1 && view.sendButton.enabled,
+                    "the original thread, prompt and attachments must remain available for retry");
+        } finally {
+            view.turns.close();
+        }
+    }
+
+    private static void historyReadKeepsComposer() {
+        NewThreadSendHarness view = new NewThreadSendHarness();
+        try {
+            view.mode = "default";
+            view.resumedPlanText = "A previous conversation's plan";
+            view.prompt.setText("Unsent draft");
+            view.attachments.add(new Attachment("context", "in-memory attachment", null));
+            view.sendButton.setEnabled(false);
+            view.send(); // Keyboard activation can reach send() even with a disabled SWT button.
+            require(view.workers.isEmpty() && view.turns.runningCount() == 0
+                            && view.prompt.getText().equals("Unsent draft") && view.attachments.size() == 1,
+                    "a disabled composer must not admit the draft or consume its selected context");
+            view.resumedPlanText = null;
+            view.sendButton.setEnabled(true);
+            view.send();
+            require(view.workers.size() == 1 && view.workers.get(0).startCalls == 1
+                            && view.prompt.getText().isEmpty() && view.attachments.isEmpty(),
+                    "the same draft and attachment can be explicitly sent when the composer becomes ready");
+        } finally {
+            view.turns.close();
+        }
+    }
+
+    private static void failedPresentationRollsBack(boolean afterContextClear) {
+        NewThreadSendHarness view = new NewThreadSendHarness();
+        view.prompt.setText("Retryable plan prompt");
+        view.attachments.add(new Attachment("context", "keep me", null));
+        if (afterContextClear) view.failResizeOnce = true;
+        else view.historyTable.failNextSetText = true;
+        view.send();
+        CodexTurnCoordinator.Run failed = view.selectedRun;
+        view.drainUi();
+        require(view.workers.get(0).connects == 0 && view.workers.get(0).startCalls == 0,
+                "failed presentation must never launch Codex");
+        require(!failed.busy() && failed.state() == CodexTurnCoordinator.State.FAILED,
+                "failed presentation left a phantom run");
+        require(view.turns.runningCount() == 0 && view.workers.get(0).closes == 1, "rollback leaked worker/slot");
+        require(view.prompt.getText().equals("Retryable plan prompt") && view.attachments.size() == 1,
+                "rollback lost draft or context");
+        require(!view.turnPresentationActive && view.sendButton.enabled && !view.stopButton.enabled,
+                "failed presentation left Thinking active");
+        view.turns.start(failed);
+        require(view.workers.get(0).connects == 0, "delayed start resurrected failed admission");
+        view.send(); view.drainUi();
+        require(view.workers.get(1).startCalls == 1, "corrected send cannot retry after presentation failure");
+        // Fail another new turn while the first worker remains running.
+        CodexTurnCoordinator.Run background = view.selectedRun;
+        view.selectedRun = null; view.threadId = null;
+        view.sendButton.setEnabled(true); // As newThread() does when detaching the previous run.
+        view.prompt.setText("Another plan"); view.historyTable.failNextSetText = true;
+        view.send(); view.drainUi();
+        require(background.busy() && view.workers.get(1).closes == 0 && view.turns.runningCount() == 1,
+                "failed new turn interrupted unrelated running work");
+        view.turns.close();
+    }
+
+    public static void main(String[] args) {
+        if (args.length > 0 && "--expect-startup-bug".equals(args[0])) { reproduceOldStartupBug(); return; }
+        changedSettingsAndWrongResumeKeepComposer();
+        newThreadSends("plan");
+        newThreadSends("default");
+        historyReadKeepsComposer();
+        failedPresentationRollsBack(false);
+        failedPresentationRollsBack(true);
+        System.out.println("NEW THREAD SEND / NULL-ID HISTORY / PRE-LAUNCH ROLLBACK TESTS PASSED");
+    }
+}

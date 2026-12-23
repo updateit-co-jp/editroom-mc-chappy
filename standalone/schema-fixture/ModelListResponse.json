@@ -1,0 +1,21 @@
+{
+  "title": "ModelListResponse",
+  "type": "object",
+  "properties": {
+    "data": {"type": "array", "items": {"$ref": "#/definitions/Model"}},
+    "nextCursor": {"type": ["string", "null"]}
+  },
+  "definitions": {
+    "Model": {
+      "type": "object",
+      "properties": {
+        "model": {"type": "string"},
+        "displayName": {"type": "string"},
+        "description": {"type": "string"},
+        "hidden": {"type": "boolean"},
+        "defaultReasoningEffort": {"type": "string"},
+        "supportedReasoningEfforts": {"type": "array", "items": {"type": "object"}}
+      }
+    }
+  }
+}

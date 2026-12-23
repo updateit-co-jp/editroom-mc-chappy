@@ -1,0 +1,11 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: EDITROOM-mc-chappy Core
+Bundle-SymbolicName: jp.updateit.editroom.mcchappy.core
+Bundle-Version: 1.0.0.qualifier
+Bundle-Vendor: update it, Inc.
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Export-Package: jp.updateit.editroom.mcchappy.core,
+ jp.updateit.editroom.mcchappy.core.svn,
+ jp.updateit.editroom.mcchappy.core.dto.generated
+Automatic-Module-Name: jp.updateit.editroom.mcchappy.core

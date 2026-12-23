@@ -1,0 +1,244 @@
+package jp.updateit.editroom.mcchappy.ui;
+
+import java.nio.file.Path;
+import java.util.*;
+import org.eclipse.swt.custom.StyledText;
+import jp.updateit.editroom.mcchappy.core.*;
+import jp.updateit.editroom.mcchappy.core.ThreadTranscriptFormatter.Role;
+
+/** Verbatim View event/completion/buffer methods plus the production renderer.
+ * Only run identity, queue timing, result data and unrelated controls are doubled. */
+public final class CompletionTranscriptHarness {
+    private final Object runDisplayLock = new Object(), pendingTranscriptLock = new Object(),
+            pendingStatusLock = new Object();
+    private final ThreadLocal<Long> notificationEpoch = new ThreadLocal<>();
+    private final ArrayList<PendingStreamChunk> pendingStreamChunks = new ArrayList<>();
+    private boolean transcriptFlushScheduled, replayingRun, viewDisposed, statusFlushScheduled;
+    private int transcriptFlushGeneration, statusFlushGeneration;
+    private String pendingStatusValue, displayedStatus;
+    private long displayEpoch = 1, selectedRunSequence;
+    private String threadId = "completion-thread", turnId = "completion-turn";
+    private String activeTurnMode = "default", completedPlanText, lastTurnTiming;
+    private Path currentCwd = Path.of(".").toAbsolutePath();
+    private final CodexTurnCoordinator.Run selectedRun = new CodexTurnCoordinator.Run();
+    private final Map<String, String> agentMessagePhases = new HashMap<>();
+    private final Set<String> contextModeMcpItems = new HashSet<>();
+    private final Set<String> changedFilesHistoryLoaded = new HashSet<>();
+    private final Map<String, Long> changedFilesHistoryGeneration = new HashMap<>();
+    private final TurnLatencyTracker turnLatency = new TurnLatencyTracker();
+    private final TurnActivityTracker turnActivity = new TurnActivityTracker();
+    private final ActivityHistory activityHistory = new ActivityHistory();
+    private static final class ActivityHistory {
+        void completed(Object run, String id, TurnActivityTracker.Archive archive) { }
+    }
+    private final Timing turnTimingStore = new Timing();
+    private final Control sendButton = new Control(), stopButton = new Control(), historyStatus = null;
+    private final FileResults fileChanges = new FileResults();
+    private final Queue<Runnable> callbacks = new ArrayDeque<>(), timers = new ArrayDeque<>();
+    // Account notifications are tested by the separate rate-limit harness.
+    private final SwtUiScheduler uiScheduler = null;
+    private final StyledText transcript = new StyledText();
+    private final ChatTranscriptRenderer chatRenderer = new ChatTranscriptRenderer(transcript, null, null);
+
+    // __VIEW_METHODS__
+
+    private void ui(Runnable callback) { callbacks.add(callback); }
+    private void uiTimer(int delay, Runnable callback, Runnable unavailable) {
+        require(delay == TRANSCRIPT_UPDATE_INTERVAL_MILLIS || delay == STATUS_UPDATE_INTERVAL_MILLIS,
+                "production buffer interval changed");
+        timers.add(callback);
+    }
+    private void showChangedFiles(String thread) { }
+    private void loadAllThreadChangedFiles(String thread, Path cwd) { }
+    private void refreshRunHistoryRow(CodexTurnCoordinator.Run run) { }
+    private void flushPendingActivityUpdateNow() { }
+    private void completeTurnPresentation(long elapsed) { }
+    private void refreshAccount() { }
+    private void refreshRateLimits() { }
+    private void requestRateLimits(boolean queueAfterCurrent) { }
+    private void clearContextModeActivity() { }
+    private void setStatus(String value) { displayedStatus = value; }
+    private void restoreFailedDraft(CodexTurnCoordinator.Run run) { }
+    private static String safeMessage(Throwable failure) { return failure.getMessage(); }
+    private void showPlanImplementationChoices(String plan) { throw new AssertionError("unexpected plan"); }
+    private void handleItemStarted(Map<String, Object> params) { throw new AssertionError("unexpected started item"); }
+    private void handleItemCompleted(Map<String, Object> params) { throw new AssertionError("unexpected completed item"); }
+    private void handleServerRequestResolved(Map<String, Object> params) { throw new AssertionError("unexpected request"); }
+    private void activityAppend(String id, String label, String delta) { throw new AssertionError("unexpected activity"); }
+    private void activityEvent(String label, String delta) { throw new AssertionError("unexpected activity"); }
+    private void activityOrSystem(String label, String delta) { throw new AssertionError("unexpected activity"); }
+    private static String reasoningSectionId(Map<String, Object> params) { return "unused"; }
+    private static String errorMessage(Map<String, Object> params) { return "unused"; }
+    private static String compactActivityValue(Map<String, Object> params) { return "unused"; }
+    private interface IPreferenceStore { String getString(String key); }
+    private static final class CodexPlugin {
+        static void logInfo(String value) { }
+        static CodexPlugin requireDefault() { throw new AssertionError("unexpected preferences"); }
+        IPreferenceStore getPreferenceStore() { throw new AssertionError("unexpected preferences"); }
+    }
+    private static final class PreferenceConstants {
+        static final String PLAN_COMPLETION_BEHAVIOR = "unused";
+        static boolean usesCodexCliPlanCompletion(String value) { return false; }
+    }
+    private static final class Control {
+        boolean enabled = true;
+        void setEnabled(boolean value) { enabled = value; }
+        boolean isDisposed() { return false; }
+        void setText(String value) { }
+    }
+    private static final class Timing {
+        int writes;
+        void put(String thread, String turn, long elapsed) { writes++; }
+    }
+    private static final class FileResults {
+        private final FileChangeRecord files = new FileChangeRecord(TurnFileChanges.SUMMARY_ID,
+                List.of(new FileChangeRecord.File("result.txt", "update")));
+        FileChangeRecord filesForTurn(String thread, String turn) { return files; }
+        void acceptHistoryTurns(String thread, Path cwd, List<Map<String,Object>> turns) { }
+        void completeTurn(String thread, String turn) { }
+        void startTurn(String thread, String turn, Path cwd) { }
+        void acceptEvent(String method, Map<String,Object> params) { }
+        void acceptTurnDiff(Map<String,Object> params) { }
+    }
+    private static final class CodexTurnCoordinator {
+        enum State { RUNNING, RETRYING, COMPLETED, PAUSED }
+        record Submission(Path cwd) { String mode() { return "default"; } }
+        static final class Run {
+            boolean busy = true;
+            boolean busy() { return busy; }
+            boolean finishing() { return busy && completed; }
+            boolean completed;
+            boolean needsUserInput() { return false; }
+            boolean hasStartedTurn() { return true; }
+            Throwable failure() { return null; }
+            String threadId() { return "completion-thread"; }
+            String turnId() { return "completion-turn"; }
+            State state() { return busy && !completed ? State.RUNNING : State.COMPLETED; }
+            long elapsedMillis() { return 10; }
+            String diagnostic() { return "done"; }
+            Submission submission() { return new Submission(Path.of(".").toAbsolutePath()); }
+        }
+    }
+    private static final class RunEventJournal {
+        record Event(long sequence, String method, Map<String, Object> params) { }
+    }
+    private static void drain(Queue<Runnable> queue) {
+        for (Runnable next; (next = queue.poll()) != null;) next.run();
+    }
+    private void event(long sequence, String method, Map<String, Object> params) {
+        onRunEvent(selectedRun, new RunEventJournal.Event(sequence, method, params));
+    }
+    private static void runCase(boolean earlierFileCallback) {
+        var view = new CompletionTranscriptHarness();
+        try (var renderer = view.chatRenderer) {
+            renderer.setChangedFileActions((turn, files) -> List.of(new ChatTranscriptRenderer.ChangedFileAction(
+                    "M", "result.txt", "compare", () -> { }, () -> { })), () -> { });
+            renderer.appendUser("Request with final buffered delta");
+            view.event(1, "item/agentMessage/delta", Map.of("itemId", "answer", "delta", "ANSWER_HEAD"));
+            require(!view.transcript.getText().contains("ANSWER_HEAD"), "first delta must enter the real buffer");
+            drain(view.timers);
+            view.event(2, "item/agentMessage/delta", Map.of("itemId", "answer", "delta", "_FINAL_TAIL"));
+            require(!view.pendingStreamChunks.isEmpty() && !view.transcript.getText().contains("_FINAL_TAIL"),
+                    "last delta must still be pending when completion arrives");
+            if (earlierFileCallback) view.event(3, "item/fileChange/patchUpdated", Map.of("turnId", view.turnId));
+            view.event(4, "turn/completed", Map.of("turn", Map.of("id", view.turnId, "status", "completed", "items", List.of())));
+            // The actual coordinator finishes after notifying View observers;
+            // SWT can run these already-enqueued closures only afterward.
+            view.selectedRun.busy = false;
+            drain(view.callbacks);
+            String text = view.transcript.getText();
+            int answer = text.indexOf("ANSWER_HEAD_FINAL_TAIL"), result = text.indexOf("result.txt");
+            boolean continuous = answer >= 0;
+            boolean resultAfterAnswer = continuous && result > answer + "ANSWER_HEAD_FINAL_TAIL".length();
+            boolean oneResult = result >= 0 && result == text.lastIndexOf("result.txt");
+            drain(view.timers);
+            boolean staleTimerHarmless = text.equals(view.transcript.getText());
+            System.out.println("Final delta / completion: earlierFileCallback=" + earlierFileCallback
+                    + "; continuous=" + continuous + "; resultAfterAnswer=" + resultAfterAnswer
+                    + "; oneResult=" + oneResult + "; staleTimerHarmless=" + staleTimerHarmless);
+            if (!continuous || !resultAfterAnswer || !oneResult || !staleTimerHarmless)
+                System.out.println("Transcript=" + text.replace("\n", "\\n"));
+            require(continuous && resultAfterAnswer && oneResult && staleTimerHarmless,
+                    "the complete response must precede exactly one request result block");
+        }
+    }
+    private static void runDelayedStatusCase(boolean finishedCallback) {
+        var view = new CompletionTranscriptHarness();
+        try (var renderer = view.chatRenderer) {
+            renderer.appendUser("Request completing before a queued running status timer");
+            view.scheduleStatusUpdate("Codex is working");
+            require(view.statusFlushScheduled && !view.timers.isEmpty(),
+                    "running status must be queued in the production timer buffer");
+            view.selectedRun.busy = false;
+            if (finishedCallback) {
+                view.applyRunState(view.selectedRun);
+            } else {
+                view.handleTurnCompleted(Map.of("turn", Map.of(
+                        "id", view.turnId, "status", "completed", "items", List.of())));
+                drain(view.callbacks);
+            }
+            String completedStatus = view.displayedStatus;
+            require(completedStatus != null && !completedStatus.equals("Codex is working"),
+                    "completion must display the terminal state before the stale timer runs");
+            drain(view.timers);
+            require(completedStatus.equals(view.displayedStatus),
+                    "a delayed running status must not overwrite terminal presentation: finishedCallback="
+                            + finishedCallback + ", actual=" + view.displayedStatus);
+            view.scheduleStatusUpdate("Fresh status after completion");
+            drain(view.timers);
+            require("Fresh status after completion".equals(view.displayedStatus),
+                    "invalidating the stale timer must not block later status updates");
+            System.out.println("Delayed running status / terminal presentation: finishedCallback="
+                    + finishedCallback + "; stale timer ignored; later status preserved");
+        }
+    }
+    private static void runFinalCollectionCase() {
+        var view = new CompletionTranscriptHarness();
+        try (var renderer = view.chatRenderer) {
+            renderer.appendUser("Follow up after final collection");
+            view.applyRunState(view.selectedRun);
+            require(view.sendButton.enabled && view.stopButton.enabled, "active turns allow steering and Stop");
+            view.selectedRun.completed = true;
+            view.handleTurnCompleted(Map.of("turn", Map.of(
+                    "id", view.turnId, "status", "completed", "items", List.of())));
+            drain(view.callbacks);
+            require(!view.sendButton.enabled && !view.stopButton.enabled,
+                    "turn/completed must not enable Send before final collection");
+            view.applyRunState(view.selectedRun);
+            require(!view.sendButton.enabled && !view.stopButton.enabled,
+                    "reopening the finishing run must not enable Send or Stop");
+            view.selectedRun.busy = false;
+            view.applyRunState(view.selectedRun);
+            require(view.sendButton.enabled && !view.stopButton.enabled, "Send must return after collection");
+        }
+    }
+
+    private static void runTimingReplayCase() {
+        var view = new CompletionTranscriptHarness();
+        try (var renderer = view.chatRenderer) {
+            renderer.appendUser("Compare the original completion and replay");
+            view.selectedRun.busy = false;
+            var completed = Map.<String, Object>of("turn", Map.of(
+                    "id", view.turnId, "status", "completed", "items", List.of()));
+            view.handleTurnCompleted(completed);
+            drain(view.callbacks);
+            require(view.turnTimingStore.writes == 1, "live completion must save timing");
+            view.replayingRun = true;
+            view.handleTurnCompleted(completed);
+            drain(view.callbacks);
+            require(view.turnTimingStore.writes == 1, "replaying completion rewrote the timing store");
+        }
+    }
+
+    private static void require(boolean value, String message) { if (!value) throw new AssertionError(message); }
+    public static void main(String[] args) {
+        runCase(false);
+        runCase(true);
+        runDelayedStatusCase(false);
+        runDelayedStatusCase(true);
+        runFinalCollectionCase();
+        runTimingReplayCase();
+        System.out.println("REAL VIEW FINAL DELTA / COMPLETION / REQUEST RESULT ORDER PASSED");
+        System.out.println("REAL VIEW TERMINAL PRESENTATION / DELAYED RUNNING STATUS REGRESSION PASSED");
+    }
+}

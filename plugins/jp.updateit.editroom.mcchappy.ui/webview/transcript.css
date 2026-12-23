@@ -1,0 +1,181 @@
+:root {
+  color-scheme: light dark;
+  --bg: Canvas;
+  --fg: CanvasText;
+  --link: LinkText;
+  /* Semantic colours. SWT supplies the real values through applyTheme(); these
+     are readable light-theme fallbacks. Neutral overlays are translucent grey so
+     they stay legible on both light and dark surfaces. */
+  --border: rgba(112, 124, 144, .45);
+  --muted: var(--fg);
+  --user-bg: #e5f2ff;
+  --plan-bg: #f1eaff;
+  --aux-bg: #eef1f5;
+  --head-user: #116f4f;
+  --head-plan: #673ba8;
+  --head-aux: #895200;
+  --sel: #d6e7fc;
+  /* Code blocks are dark in every theme, so they carry their own text, link,
+     selection and syntax colours. */
+  --code-bg: #161b22;
+  --code-fg: #f4f7fa;
+  --code-link: #82b1ff;
+  --code-sel: #264f78;
+  --hover: rgba(128, 128, 128, .20);
+  --inline: rgba(128, 128, 128, .20);
+  --stripe: rgba(128, 128, 128, .10);
+  --stripe-head: rgba(128, 128, 128, .16);
+  --font: system-ui, sans-serif;
+  --conversation-family: var(--font), system-ui, sans-serif;
+  --size: 10pt;
+  --code-size: 10pt;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: var(--size)/1.55 var(--conversation-family);
+  overflow-wrap: anywhere;
+}
+main { padding: .25em .75em; overflow-anchor: none; }
+main:focus { outline-offset: -2px; }
+article { margin: .5em 0; padding: .5em 0; }
+article + article { border-top: 1px solid var(--border); }
+.user, .plan, .activity, .history { border-radius: .45em; padding: .65em; }
+.user { background: var(--user-bg); }
+.plan { background: var(--plan-bg); }
+.activity, .history { background: var(--aux-bg); }
+::selection { background: var(--sel); color: var(--fg); }
+header, .tools, .bar { display: flex; align-items: center; flex-wrap: wrap; gap: .4em; }
+header { margin-bottom: .25em; }
+header .copy-message { margin-inline-start: auto; }
+.copy-message svg { display: block; width: 1.1em; height: 1.1em; }
+#thread-tools { display: flex; justify-content: flex-end; margin-bottom: .4em; }
+#thread-tools[hidden] { display: none; }
+#copy-thread[data-copied]::after { content: ' ✓'; }
+#copy-feedback:not([data-failed]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#copy-feedback[data-failed] { padding: .25em 0; }
+h2 { margin: 0 auto 0 0; font: inherit; font-weight: 650; }
+.assistant h2 { color: var(--link); }
+.user h2 { color: var(--head-user); }
+.plan h2 { color: var(--head-plan); }
+.activity h2, .history h2 { color: var(--head-aux); }
+.tools { padding-top: .35em; }
+button {
+  cursor: pointer;
+  border: 1px solid var(--border);
+  border-radius: .32em;
+  color: var(--fg);
+  background: transparent;
+  padding: .18em .55em;
+  font: inherit;
+  max-width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+button:hover, button:focus-visible { background: var(--hover); }
+button:active { background: var(--stripe-head); }
+button:disabled { cursor: default; opacity: .65; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+[role=link] { color: var(--link); cursor: pointer; text-decoration: underline; }
+.prose { white-space: pre-wrap; }
+.change-file-block pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.change-file-row { display: block; }
+.change-file-tools { display: inline-flex; gap: .4em; flex-wrap: wrap; margin-inline-start: auto; }
+.change-file-actions { display: inline-flex; flex-wrap: wrap; margin-inline-start: .65em; gap: .3em; }
+.change-file-block .inline-file-action {
+  border: 0;
+  padding: 0 .15em;
+  color: var(--code-link);
+  text-decoration: underline;
+  font-size: .9em;
+}
+.change-file-block .inline-file-action:hover,
+.change-file-block .inline-file-action:focus-visible { background: var(--inline); }
+.copy-file-list[data-copied] { outline: 1px solid var(--link); }
+:root.bundled-mono { --conversation-family: "Codex Transcript Mono", var(--font), system-ui, sans-serif; }
+code, pre { font: var(--code-size)/1.5 var(--conversation-family); tab-size: 4; }
+table { font-family: var(--conversation-family); font-size: var(--code-size); }
+.prose code { background: var(--inline); border-radius: .18em; }
+/* Inside tables the row already carries an overlay; stacking a second fill would
+   push link text below 4.5:1, so inline code is outlined instead. */
+td code, th code { background: none; border-radius: .18em; box-shadow: inset 0 0 0 1px var(--border); }
+.block { margin: .55em 0; border: 1px solid var(--border); border-radius: .35em; }
+.bar { justify-content: space-between; padding: .25em .45em; color: var(--muted); }
+.bar button, header button { font-size: .92em; }
+.bar, header, .tools, #menu { -webkit-user-select: none; user-select: none; }
+.clip, pre { margin: 0; overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; }
+.clip:focus-visible, pre:focus-visible { outline-offset: -2px; }
+pre { white-space: pre; padding: .55em; background: var(--code-bg); color: var(--code-fg); }
+pre [role=link] { color: var(--code-link); }
+/* Code keeps its dark surface even when the rest of the view is light. */
+pre:focus-visible, pre :focus-visible { outline-color: var(--code-link); }
+pre ::selection { background: var(--code-sel); color: #fff; }
+table { width: 100%; border-collapse: collapse; }
+th, td {
+  text-align: start;
+  vertical-align: top;
+  padding: .28em .6em;
+  border-top: 1px solid var(--border);
+  white-space: pre-wrap;
+  min-width: 5em;
+  max-width: 40em;
+  overflow-wrap: anywhere;
+}
+/* Neutral overlays, never the code-block colours (always dark). */
+th { background: var(--stripe-head); }
+tbody tr:nth-child(even) { background: var(--stripe); }
+td + td, th + th { border-inline-start: 1px solid var(--border); }
+#menu {
+  position: fixed;
+  max-width: 100vw;
+  max-height: 100vh;
+  overflow: auto;
+  padding: .2em;
+  border: 1px solid var(--border);
+  border-radius: .35em;
+  background: var(--bg);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .2);
+}
+#menu button { display: block; width: 100%; border: 0; }
+/* Syntax colours sit on the always-dark code block, in light and dark themes. */
+pre .keyword { color: #d3b6ff; font-weight: 600; }
+pre .literal { color: #92e6bc; }
+pre .comment { color: #afc1d3; font-style: italic; }
+#find:not([hidden]) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  display: flex;
+  gap: .25em;
+  padding: .35em;
+  align-items: center;
+  flex-wrap: wrap;
+  line-height: 1.25;
+  border-bottom: 1px solid var(--border);
+}
+/* When space is tight, move the result controls to a second row together
+   instead of placing one beside the status and two on a third line. */
+#query { flex: 1; min-width: min(5em, 25%); max-width: 100%; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border); }
+#count { font-variant-numeric: tabular-nums; max-width: 68%; }
+#find-buttons { display: flex; flex-wrap: wrap; gap: .25em; max-width: 100%; }
+#menu { z-index: 2; }
+::highlight(transcript-match) { background-color: Highlight; color: HighlightText; }
+@media (prefers-contrast: more) {
+  button, #query, .block, th, td, article + article { border-color: currentColor; }
+  h2, .bar { color: var(--fg); }
+}
+@media (forced-colors: active) {
+  :focus-visible, pre:focus-visible, pre :focus-visible { outline-color: Highlight; }
+  [role=link] { color: LinkText; }
+  th, td, .block, #menu, #query, #find, button, .user, .plan, pre { border-color: CanvasText; }
+  .user, .plan { border: 1px solid CanvasText; }
+  pre { background: Canvas; color: CanvasText; }
+  pre [role=link] { color: LinkText; }
+  #find, #menu, #query, .bar { background: Canvas; color: CanvasText; }
+  #menu button:focus, button:focus-visible { background: Highlight; color: HighlightText; }
+  code .keyword { text-decoration: underline; }
+}

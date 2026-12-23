@@ -1,0 +1,85 @@
+package jp.updateit.editroom.mcchappy.ui;
+
+import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+final class TranscriptFileOpenHarness {
+    private final CountDownLatch lookupStarted = new CountDownLatch(1);
+    private final CountDownLatch releaseLookup = new CountDownLatch(1);
+    private final LinkedBlockingQueue<Runnable> uiWork = new LinkedBlockingQueue<>();
+    private long displayEpoch;
+    private ProjectScope scope = new ProjectScope("original");
+    private volatile Thread lookupThread;
+    private volatile Thread openThread;
+    private volatile Path openedPath;
+
+    private record FileLink(String target) { }
+    private record ResolvedTranscriptFile(Path path, int line, int column) { }
+    private record ProjectScope(String signature) {
+        boolean allowsRead(Path file) { return true; }
+    }
+    private static final class UiMessages {
+        static String text(String key, Object... args) { return key; }
+    }
+    private static final class CoreException extends Exception {
+        private static final long serialVersionUID = 1L;
+    }
+    private static final class MessageDialog {
+        static void openWarning(Object shell, String title, String message) { throw new AssertionError(message); }
+    }
+    private static final class Site { Object getShell() { return this; } }
+
+    private Site getSite() { return new Site(); }
+    private ProjectScope currentProjectScope() { return scope; }
+    private void setStatus(String text) { }
+    private void showError(String title, Throwable error) { throw new AssertionError(error); }
+    private void ui(Runnable task) { uiWork.add(task); }
+    private void openFileInEditor(Path path, int line, int column) throws CoreException {
+        openThread = Thread.currentThread();
+        require(line == 4 && column == 2, "file coordinates must survive lookup");
+        openedPath = path;
+    }
+    private ResolvedTranscriptFile resolveTranscriptFile(FileLink link, ProjectScope submittedScope) {
+        require(submittedScope.signature().equals("original"), "worker must use captured scope");
+        lookupThread = Thread.currentThread();
+        lookupStarted.countDown();
+        try { releaseLookup.await(); }
+        catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new AssertionError(error); }
+        return new ResolvedTranscriptFile(Path.of(link.target()), 4, 2);
+    }
+
+    // __TRANSCRIPT_OPEN_METHODS__
+
+    public static void main(String[] args) throws Exception {
+        var h = new TranscriptFileOpenHarness();
+        var returned = new CountDownLatch(1);
+        Thread click = Thread.ofPlatform().start(() -> {
+            h.openTranscriptFile(new FileLink("note.txt"));
+            returned.countDown();
+        });
+        try {
+            require(h.lookupStarted.await(3, TimeUnit.SECONDS), "file lookup did not start");
+            require(returned.await(2, TimeUnit.SECONDS), "UI handler waited for filesystem lookup");
+            require(h.lookupThread != click && h.openedPath == null, "lookup must run off the UI callback");
+            if (args.length > 0 && args[0].equals("thread")) h.displayEpoch++;
+            if (args.length > 0 && args[0].equals("scope")) h.scope = new ProjectScope("changed");
+        } finally {
+            h.releaseLookup.countDown();
+            click.join();
+        }
+        Runnable update = h.uiWork.poll(3, TimeUnit.SECONDS);
+        require(update != null, "missing UI completion");
+        update.run();
+        if (args.length == 0) require(Path.of("note.txt").equals(h.openedPath)
+                && h.openThread == Thread.currentThread(), "editor should open on UI completion");
+        else require(h.openedPath == null, "stale thread or scope must not open an editor");
+        System.out.println("TRANSCRIPT FILE LINK WORKER TEST PASSED");
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}

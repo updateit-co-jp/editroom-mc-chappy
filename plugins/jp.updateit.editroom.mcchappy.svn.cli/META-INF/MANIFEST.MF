@@ -1,0 +1,9 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: EDITROOM-mc-chappy SVN CLI
+Bundle-SymbolicName: jp.updateit.editroom.mcchappy.svn.cli
+Bundle-Version: 1.0.0.qualifier
+Bundle-Activator: jp.updateit.editroom.mcchappy.svn.cli.SvnCliPlugin
+Require-Bundle: org.eclipse.core.runtime,
+ jp.updateit.editroom.mcchappy.core
+Bundle-RequiredExecutionEnvironment: JavaSE-21

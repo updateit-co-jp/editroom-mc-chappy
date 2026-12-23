@@ -1,0 +1,7 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: EDITROOM-mc-chappy - UDEV Gothic NF
+Bundle-SymbolicName: jp.updateit.editroom.mcchappy.fonts;singleton:=true
+Bundle-Version: 1.0.0.qualifier
+Bundle-Vendor: update it, Inc.
+Require-Capability: jp.updateit.editroom.mcchappy.transcript.fonts;filter:="(version>=1.0.0)"

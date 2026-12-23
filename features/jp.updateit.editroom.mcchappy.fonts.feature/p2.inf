@@ -1,0 +1,7 @@
+# Require a previously or explicitly selected base install. Do not make the
+# base a removable transitive dependency of a font-only install root.
+requires.0.namespace = org.eclipse.equinox.p2.iu
+requires.0.name = jp.updateit.editroom.mcchappy.feature.feature.group
+requires.0.range = 0.0.0
+requires.0.greedy = false
+requires.0.optional = false

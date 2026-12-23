@@ -1,0 +1,42 @@
+package jp.updateit.editroom.mcchappy.ui;
+
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import jp.updateit.editroom.mcchappy.core.ServerRequest;
+import jp.updateit.editroom.mcchappy.core.ThreadSession;
+
+// Narrow identities only; scheduling/ownership have a separate real-coordinator suite.
+final class CodexTurnCoordinator {
+    interface Observer {
+        void onRunReady(Run run, ThreadSession session);
+        default CompletableFuture<Void> prepareTurn(Run run) { return CompletableFuture.completedFuture(null); }
+        default CompletableFuture<Void> prepareRunFinished(Run run, Throwable failure) { return CompletableFuture.completedFuture(null); }
+        void onRunNotification(Run run, String method, Map<String, Object> params);
+        void onRunFinished(Run run, Throwable failure);
+        void onRunStatus(Run run, String status);
+        CompletableFuture<Object> onRunServerRequest(Run run, ServerRequest request);
+    }
+    record Submission(Path cwd) {
+        String mode() { return "agent"; }
+        jp.updateit.editroom.mcchappy.core.ProjectScope scope() {
+            return new jp.updateit.editroom.mcchappy.core.ProjectScope(cwd, java.util.List.of(), false);
+        }
+    }
+    static final class Run {
+        final String thread, turn;
+        final Submission submission;
+        volatile boolean busy = true;
+        Run(String thread, String turn, Path cwd) {
+            this.thread = thread;
+            this.turn = turn;
+            submission = new Submission(cwd);
+        }
+        String threadId() { return thread; }
+        String turnId() { return turn; }
+        Submission submission() { return submission; }
+        boolean busy() { return busy; }
+        boolean hasStartedTurn() { return true; }
+        long elapsedMillis() { return 1L; }
+    }
+}

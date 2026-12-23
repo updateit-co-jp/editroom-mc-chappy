@@ -1,0 +1,134 @@
+package jp.updateit.editroom.mcchappy.ui;
+
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
+
+import jp.updateit.editroom.mcchappy.core.dto.generated.ProtocolDtos.AccountInfo;
+import jp.updateit.editroom.mcchappy.core.dto.generated.ProtocolDtos.AccountReadResult;
+
+final class RateLimitRefreshHarness {
+    private final Backend backend = new Backend();
+    private final SwtUiScheduler uiScheduler = new SwtUiScheduler(backend, () -> !backend.disposed);
+    private final Gauge fiveHourGauge = new Gauge();
+    private final CodexUiService service = new CodexUiService();
+    private AccountReadResult account = new AccountReadResult(new AccountInfo("chatgpt", null, null), true);
+    private String status;
+
+    private record RateLimitsReadResult(String value) {
+        static RateLimitsReadResult empty() { return new RateLimitsReadResult("empty"); }
+    }
+    private static final class CodexUiService {
+        private boolean connected = true;
+        private long generation = 1;
+        private final ArrayList<CompletableFuture<RateLimitsReadResult>> requests = new ArrayList<>();
+        boolean isConnected() { return connected; }
+        long connectionGeneration() { return generation; }
+        CompletableFuture<RateLimitsReadResult> accountRateLimitsRead(long expected) {
+            require(connected && expected == generation, "never start or reconnect an old session");
+            var request = new CompletableFuture<RateLimitsReadResult>();
+            requests.add(request);
+            return request;
+        }
+    }
+    private static final class Backend implements SwtUiScheduler.Backend {
+        private final ArrayDeque<Runnable> queue = new ArrayDeque<>();
+        private boolean disposed;
+        private Runnable timer;
+        public boolean isDisposed() { return disposed; }
+        public boolean isUiThread() { return true; }
+        public void asyncExec(Runnable action) { queue.add(action); }
+        public void timerExec(int delay, Runnable action) {
+            require(delay >= 60_000, "no rapid polling");
+            timer = action;
+        }
+        void drain() { while (!queue.isEmpty()) queue.remove().run(); }
+    }
+    private static final class Gauge {
+        boolean visible = true;
+        boolean minimized;
+        boolean isVisible() { return visible; }
+        boolean isDisposed() { return false; }
+        Gauge getShell() { return this; }
+        boolean getMinimized() { return minimized; }
+    }
+    private void updateRateLimitLabels(String message) { status = message; }
+
+    // __RATE_LIMIT_REFRESH__
+
+    public static void main(String[] args) {
+        var v = new RateLimitRefreshHarness();
+        var reads = v.service.requests;
+        for (int i = 0; i < 8; i++) v.refreshRateLimits();
+        v.backend.drain();
+        require(reads.size() == 1, "overlapping refreshes must coalesce");
+        v.service.generation++;
+        reads.getFirst().complete(new RateLimitsReadResult("old session"));
+        v.backend.drain();
+        require(v.rateLimits.value().equals("empty"), "discard snapshot from previous session");
+        require(reads.size() == 2, "run one pending refresh against the current session");
+        reads.getLast().complete(new RateLimitsReadResult("current session"));
+        v.backend.drain();
+        require(v.rateLimits.value().equals("current session"), "the current session may update");
+
+        Instant success = v.rateLimitsUpdated;
+        Instant due = v.rateLimitsAttempt.plusSeconds(300);
+        v.refreshVisibleRateLimits(due.minusMillis(1));
+        v.fiveHourGauge.visible = false;
+        v.refreshVisibleRateLimits(due);
+        v.fiveHourGauge.visible = true;
+        v.fiveHourGauge.minimized = true;
+        v.refreshVisibleRateLimits(due);
+        v.fiveHourGauge.minimized = false;
+        require(reads.size() == 2, "fresh, hidden and minimized gauges must not poll");
+        v.refreshVisibleRateLimits(due);
+        require(reads.size() == 3, "visible gauge must refresh after five minutes");
+        for (int i = 0; i < 8; i++) v.requestRateLimits(false);
+        reads.getLast().completeExceptionally(new TimeoutException());
+        v.backend.drain();
+        require(reads.size() == 3 && v.rateLimitsRead == null, "clicks do not queue more reads");
+        require(v.rateLimitsFailed && v.rateLimitsUpdated == success
+                && v.rateLimits.value().equals("current session"), "timeout is not a successful update");
+        v.requestRateLimits(false);
+        require(reads.size() == 4, "explicit retry need not wait for next poll");
+        var delayed = reads.getLast();
+        v.clearRateLimits("sign out");
+        v.requestRateLimits(false);
+        reads.getLast().complete(new RateLimitsReadResult("new account"));
+        delayed.complete(new RateLimitsReadResult("old account"));
+        v.backend.drain();
+        require(!v.rateLimitsFailed && v.rateLimits.value().equals("new account"),
+                "a delayed result cannot cross an account switch in the same session");
+
+        v.refreshRateLimits();
+        v.backend.drain();
+        v.service.connected = false;
+        v.refreshRateLimits();
+        reads.getLast().complete(new RateLimitsReadResult("disconnected snapshot"));
+        v.backend.drain();
+        require(v.rateLimits.value().equals("empty")
+                && "view.rateLimit.disconnected".equals(v.status), "delayed response must not undo disconnect");
+        v.pollRateLimits();
+        v.service.connected = true;
+        v.account = AccountReadResult.empty();
+        v.backend.timer.run();
+        v.account = new AccountReadResult(new AccountInfo("apiKey", null, null), false);
+        v.backend.timer.run();
+        require(reads.size() == 6, "disconnected, signed-out and API key accounts must not poll");
+        v.account = new AccountReadResult(new AccountInfo("chatgpt", null, null), true);
+        v.backend.timer.run();
+        require(reads.size() == 7, "poll timer re-arms after an idle interval");
+        v.backend.disposed = true;
+        reads.getLast().complete(new RateLimitsReadResult("disposed snapshot"));
+        v.backend.timer.run();
+        v.backend.drain();
+        require(v.rateLimits.value().equals("empty") && reads.size() == 7, "dispose stops callbacks");
+        System.out.println("RATE-LIMIT REFRESH, VISIBILITY, TIMEOUT AND CONNECTION GENERATION PASSED");
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}

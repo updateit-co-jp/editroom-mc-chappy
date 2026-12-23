@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<launchConfiguration type="org.eclipse.pde.ui.RuntimeWorkbench">
+    <stringAttribute key="application" value="org.eclipse.ui.ide.workbench"/>
+    <booleanAttribute key="default" value="true"/>
+    <stringAttribute key="product" value="org.eclipse.platform.ide"/>
+    <stringAttribute key="vmargs" value="-Djp.updateit.editroom.mcchappy.executable=${workspace_loc:/jp.updateit.editroom.mcchappy.dev/mock-codex.cmd}"/>
+</launchConfiguration>

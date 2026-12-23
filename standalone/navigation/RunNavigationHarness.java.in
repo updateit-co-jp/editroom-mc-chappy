@@ -1,0 +1,282 @@
+package jp.updateit.editroom.mcchappy.ui;
+
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.ToLongFunction;
+import org.eclipse.swt.widgets.Display;
+import jp.updateit.editroom.mcchappy.core.*;
+import jp.updateit.editroom.mcchappy.core.ThreadTranscriptFormatter.Message;
+import jp.updateit.editroom.mcchappy.core.ThreadTranscriptFormatter.TurnTranscript;
+import jp.updateit.editroom.mcchappy.core.dto.generated.ProtocolDtos.ThreadSnapshot;
+
+/** Real View navigation/lifecycle methods, with a deterministic queued SWT backend. */
+public final class RunNavigationHarness implements CodexTurnCoordinator.Observer {
+    private final Object runDisplayLock = new Object();
+    private final ThreadLocal<Long> notificationEpoch = new ThreadLocal<>();
+    private long displayEpoch;
+    private long selectedRunSequence;
+    private boolean replayingRun, viewDisposed, runSnapshotAwaitingReady, turnPresentationActive;
+    private CodexTurnCoordinator.Run selectedRun;
+    private CodexTurnCoordinator turns;
+    private final QueueBackend backend = new QueueBackend();
+    private final SwtUiScheduler uiScheduler = new SwtUiScheduler(backend, () -> !viewDisposed);
+    private final Display uiDisplay = null; // no native Display in this headless harness
+    private final Control rootControl = new Control();
+    private final Button sendButton = new Button(), stopButton = new Button();
+    private final Renderer chatRenderer = new Renderer();
+    private final FileChanges fileChanges = new FileChanges();
+    private final TurnActivityTracker turnActivity = new TurnActivityTracker();
+    private final TurnLatencyTracker turnLatency = new TurnLatencyTracker();
+    private final Map<String, String> agentMessagePhases = new HashMap<>();
+    private final Set<String> contextModeMcpItems = new HashSet<>();
+    private final ActivityHistory activityHistory = null;
+    private static class UiMessages { static String text(String key) { return key; } }
+    private static class ActivityHistory {
+        Map<String, Object> previous(Object run, Runnable ready) { return Map.of(); }
+    }
+    private final TurnTimingStore turnTimingStore = null;
+    private String threadId, archivedReadOnlyThreadId, turnId, threadToolSignature, activeTurnMode, completedPlanText, resumedPlanText;
+    private long threadConnectionGeneration;
+    private Path currentCwd;
+    private String status;
+    private boolean historyLoading;
+    private CompletableFuture<Object> visibleRequest;
+    private CodexTurnCoordinator.Run visibleRequestOwner;
+    private ServerRequest visibleServerRequest;
+    private final Object pendingTranscriptLock = new Object(), pendingActivityLock = new Object(), pendingStatusLock = new Object();
+    private final List<String> pendingStreamChunks = new ArrayList<>();
+    private int transcriptFlushGeneration, activityFlushGeneration, statusFlushGeneration;
+    private boolean transcriptFlushScheduled, activityFlushScheduled, statusFlushScheduled;
+    private String pendingStatusValue;
+
+    // __VIEW_METHODS__
+
+    @Override public void onRunStatus(CodexTurnCoordinator.Run run, String status) { }
+    private void refreshRunHistoryRow(CodexTurnCoordinator.Run run) { }
+    private int historyUpdates, settingsWrites;
+    private void showRunInHistory(CodexTurnCoordinator.Run run) { historyUpdates++; }
+    private void rememberThreadSettings(String id, String model, String effort) { settingsWrites++; }
+    private void rememberThreadProjects(String id, ProjectScope scope) { }
+    private void restoreThreadProjects(ProjectScope scope) { }
+    private static ProjectScope workingScopeOf(CodexTurnCoordinator.Run run) {
+        CodexTurnCoordinator.Run lead = run.parentRun();
+        return (lead != null ? lead : run).submission().scope();
+    }
+    private void clearContextModeActivity() { }
+    private void clearPendingTranscriptUpdates() { pendingStreamChunks.clear(); transcriptFlushGeneration++; }
+    private void clearPendingStatusUpdate() { pendingStatusValue = null; statusFlushGeneration++; }
+    private void resetChangedFiles(String message) { }
+    private void applyThreadSettings(String model, String effort) { }
+    private void showChangedFiles(String id) { }
+    // Navigation harness stubs only: production change aggregation has its own
+    // file-review regression tests, not this SWT callback/epoch harness.
+    private void loadAllThreadChangedFiles(String id, Path cwd) { }
+    private void invalidateChangedFilesHistory(String id) { }
+    private void updateRunFileResults(CodexTurnCoordinator.Run run,
+            String method, Map<String, Object> params) { }
+    private void restoreFailedDraft(CodexTurnCoordinator.Run run) { }
+    private void flushPendingTranscriptUpdatesNow() { }
+    private void flushPendingActivityUpdateNow() { }
+    private void stopTurnPresentation() { turnPresentationActive = false; activityFlushGeneration++; }
+    private void startTurnPresentation(String mode) { turnPresentationActive = true; chatRenderer.log.add("THINKING"); }
+    private void completeTurnPresentation(long elapsed) { turnPresentationActive = false; }
+    private void setStatus(String value) { status = value; }
+    private static String safeMessage(Throwable failure) { return failure.getMessage(); }
+    private static String latestPlanFromTurns(List<TurnTranscript> value) { return null; }
+    private static List<TurnTranscript> compactTurnsForUi(List<TurnTranscript> value) { return value; }
+    private boolean conversationOnly() { return false; }
+    private record PreparedConversation(List<TurnTranscript> previous, List<Message> ownTurnReplies) { }
+    private final Map<CodexTurnCoordinator.Run, PreparedConversation> preparedConversations = new HashMap<>();
+    private void requestFullConversation(CodexTurnCoordinator.Run run) { }
+    private void activityEvent(String label, String value) { }
+    private void cancelInlineUserInputSilently() {
+        if (visibleRequest != null && !visibleRequest.isDone()) {
+            turns.deferPendingRequest(visibleRequestOwner, visibleServerRequest);
+        }
+        visibleRequest = null;
+    }
+    private CompletableFuture<Object> processServerRequest(ServerRequest request,
+            CodexTurnCoordinator.Run owner, Runnable unavailable) {
+        CompletableFuture<Object> response = new CompletableFuture<>();
+        ui(() -> {
+            visibleRequest = response;
+            visibleRequestOwner = owner;
+            visibleServerRequest = request;
+        }, unavailable);
+        return response;
+    }
+    private void onNotification(String method, Map<String, Object> params) {
+        if ("item/agentMessage/delta".equals(method)) {
+            ui(() -> chatRenderer.log.add("DELTA:" + params.get("delta")));
+        } else if ("item/completed".equals(method)) {
+            ui(() -> chatRenderer.log.add("FINAL:" + JsonValues.nestedString(params, "item", "text")));
+        } else if ("turn/completed".equals(method)) {
+            ui(() -> { turnPresentationActive = false; chatRenderer.log.add("DONE"); });
+        }
+    }
+
+    public static void main(String[] args) {
+        var view = new RunNavigationHarness();
+        var workers = new ArrayList<Worker>();
+        view.turns = new CodexTurnCoordinator(scope -> {
+            Worker worker = new Worker("thread-" + workers.size()); workers.add(worker); return worker;
+        });
+        view.turns.addObserver(view);
+        var runs = new ArrayList<CodexTurnCoordinator.Run>();
+        for (int i = 0; i < 3; i++) {
+            var run = view.turns.submit(input("Task-" + i), 3);
+            view.turns.start(run); runs.add(run);
+        }
+        view.openRun(runs.get(0));
+        view.backend.drain();
+        view.runSnapshotAwaitingReady = false;
+        view.settingsWrites = view.historyUpdates = 0;
+        view.onRunReady(runs.get(0), null);
+        view.backend.drain();
+        require(view.settingsWrites == 1 && view.historyUpdates == 1,
+                "foreground ready should write settings and update history once: "
+                        + view.settingsWrites + "/" + view.historyUpdates);
+        view.settingsWrites = view.historyUpdates = 0;
+        view.onRunReady(runs.get(1), null);
+        view.backend.drain();
+        require(view.settingsWrites == 1 && view.historyUpdates == 1,
+                "background ready must still preserve settings and history");
+        require("thread-0".equals(view.threadId), "background ready must not change the foreground");
+        workers.get(0).delta("A-before-switch"); // UI callback queued, not painted
+        view.openRun(runs.get(1));
+        workers.get(0).delta("A-in-background");
+        workers.get(1).delta("B-visible");
+        view.openRun(runs.get(0));
+        view.backend.drain();
+        String rendered = view.chatRenderer.log.toString();
+        require(rendered.contains("A-before-switchA-in-background") && !rendered.contains("B-visible"),
+                "queued callback / background replay must stay on the correct thread: " + rendered);
+        require(view.chatRenderer.log.stream().filter(text -> text.startsWith("DELTA:")).count() == 1,
+                "watermark must prevent replaying the same delta twice");
+
+        // Complete A while an old epoch's callbacks are still queued, then switch twice.
+        workers.get(0).finish("A-final");
+        view.openRun(runs.get(2));
+        view.openRun(runs.get(0));
+        view.backend.drain();
+        require(!view.turnPresentationActive && view.sendButton.enabled && !view.stopButton.enabled
+                && view.chatRenderer.log.contains("FINAL:A-final"),
+                "completion at the navigation boundary must never leave Thinking or hide the final answer");
+        require(view.chatRenderer.log.contains("CHANGES:turn-thread-0:1"),
+                "completed background run must show its request-scoped file results after reopening, "
+                        + "even without a retained completion event in the View replay");
+        require(workers.get(0).reads == 0 && workers.get(0).closed,
+                "reopening a completed worker must not perform RPC reads or reconnect it");
+
+        view.historyLoading = true;
+        view.ui(() -> view.historyLoading = false);
+        view.openRun(runs.get(1));
+        view.backend.drain();
+        require(!view.historyLoading, "global history callbacks must survive a conversation epoch change");
+
+        // B's question is queued, but B -> C -> B happens before the dialog can open.
+        var request = workers.get(1).request();
+        view.openRun(runs.get(2));
+        view.openRun(runs.get(1));
+        view.backend.drain();
+        require(view.visibleRequest != null && !request.isDone() && runs.get(1).needsUserInput(),
+                "a rapidly reselected thread must recover its deferred question without another click");
+        view.visibleRequest.complete(Map.of("answers", Map.of("question", Map.of("answers", List.of("yes")))));
+        require(request.isDone() && !runs.get(1).needsUserInput(), "answer must go to the owner thread");
+
+        // Stale timers may release their own buffers only, never those of a newer turn.
+        view.transcriptFlushGeneration = 20; view.transcriptFlushScheduled = true;
+        view.pendingStreamChunks.add("new thread output");
+        view.cancelScheduledTranscriptFlush(19);
+        require(view.pendingStreamChunks.size() == 1 && view.transcriptFlushScheduled,
+                "an expired transcript timer must not erase newer output");
+        view.activityFlushGeneration = 30; view.activityFlushScheduled = true;
+        view.cancelScheduledActivityFlush(29);
+        require(view.activityFlushScheduled, "expired activity timer must not cancel newer progress");
+        view.statusFlushGeneration = 40; view.statusFlushScheduled = true; view.pendingStatusValue = "new status";
+        view.cancelScheduledStatusFlush(39);
+        require("new status".equals(view.pendingStatusValue) && view.statusFlushScheduled,
+                "expired status timer must not erase another thread's state");
+
+        view.viewDisposed = true;
+        workers.get(1).finish("B-final"); workers.get(2).finish("C-final");
+        require(view.turns.runningCount() == 0 && workers.stream().allMatch(worker -> worker.closed),
+                "all three tasks must finish independently of a disposed View");
+        view.turns.close();
+        System.out.println("REAL VIEW NAVIGATION / EPOCH / REPLAY / QUESTION / TIMER REGRESSION PASSED");
+    }
+
+    private static CodexTurnCoordinator.Submission input(String prompt) {
+        Path cwd = Path.of(".").toAbsolutePath().normalize();
+        ProjectScope scope = new ProjectScope(cwd, List.of(new ProjectScope.ProjectRoot("P", cwd)), true);
+        return new CodexTurnCoordinator.Submission(null, prompt, prompt, prompt, cwd, scope,
+                "test", "high", "default", null, "scope", List.of(), List.of());
+    }
+    private static void require(boolean test, String message) { if (!test) throw new AssertionError(message); }
+    private static class Control { boolean isDisposed() { return false; } }
+    private static final class Button { boolean enabled; void setEnabled(boolean enabled) { this.enabled = enabled; } }
+    private static final class FileChanges {
+        void completeTurn(String thread, String turn) { }
+        FileChangeRecord filesForTurn(String thread, String turn) {
+            return new FileChangeRecord(TurnFileChanges.SUMMARY_ID,
+                    "thread-0".equals(thread) ? List.of(new FileChangeRecord.File("src/Fix.java", "update")) : List.of());
+        }
+        void clearReviews() { } void setThreadCwd(String thread, Path cwd) { }
+    }
+    private static final class Renderer {
+        void appendFileChanges(String turn, FileChangeRecord files) {
+            if (turn != null && files != null && !files.files().isEmpty())
+                log.add("CHANGES:" + turn + ":" + files.files().size());
+        }
+        final List<String> log = new ArrayList<>();
+        void renderTurns(List<TurnTranscript> previous, ToLongFunction<String> timing, Map<String, Object> rows) { log.clear(); }
+        void setConversationOnly(boolean enabled) { }
+        void appendUser(String message) { log.add("USER:" + message); }
+        void appendAssistant(String message) { log.add("ASSISTANT:" + message); }
+        void clear() { }
+        void finishStreaming() { }
+        void appendSystem(String label, String text) { log.add(label + ":" + text); }
+    }
+    private static final class QueueBackend implements SwtUiScheduler.Backend {
+        final ArrayDeque<Runnable> queue = new ArrayDeque<>();
+        public boolean isDisposed() { return false; }
+        public boolean isUiThread() { return true; }
+        public void asyncExec(Runnable runnable) { queue.add(runnable); }
+        public void timerExec(int delay, Runnable runnable) { queue.add(runnable); }
+        void drain() {
+            int remaining = 10000;
+            while (!queue.isEmpty()) {
+                if (--remaining == 0) throw new AssertionError("UI callback loop");
+                queue.remove().run();
+            }
+        }
+    }
+    private static final class Worker implements CodexTurnCoordinator.Worker {
+        final String id; CodexUiService.Listener listener; int reads; boolean closed;
+        Worker(String id) { this.id = id; }
+        public void addListener(CodexUiService.Listener listener) { this.listener = listener; }
+        public CompletableFuture<Void> connect() { return CompletableFuture.completedFuture(null); }
+        public CompletableFuture<ThreadSession> startThreadSession(Path cwd, String model,
+                List<Map<String, Object>> tools, ProjectScope scope, String tier) {
+            return CompletableFuture.completedFuture(new ThreadSession(ThreadSnapshot.fromMap(
+                    Map.of("id", id, "turns", List.of())), model, "test", "high"));
+        }
+        public CompletableFuture<ThreadSession> resumeThreadSession(String id, String model, ProjectScope scope) {
+            return startThreadSession(scope.workspaceRoot(), model, List.of(), scope, null);
+        }
+        public CompletableFuture<Map<String, Object>> startTurn(String id, String text, Path cwd,
+                String model, String effort, String mode, ProjectScope scope, String tier) {
+            return CompletableFuture.completedFuture(Map.of("turn", Map.of("id", "turn-" + id)));
+        }
+        public CompletableFuture<Map<String, Object>> interrupt(String id, String turn) { throw new AssertionError("navigation interrupted a task"); }
+        public CompletableFuture<ThreadSnapshot> readThread(String id) { reads++; throw new AssertionError("navigation read RPC"); }
+        public void close() { closed = true; }
+        void delta(String text) { listener.onNotification("item/agentMessage/delta", Map.of("threadId", id, "itemId", "answer", "delta", text)); }
+        void finish(String text) {
+            listener.onNotification("item/completed", Map.of("threadId", id, "item", Map.of("id", "answer", "type", "agentMessage", "text", text)));
+            listener.onNotification("turn/completed", Map.of("threadId", id, "turn", Map.of("id", "turn-" + id, "status", "completed")));
+        }
+        CompletableFuture<Object> request() { return listener.onServerRequest(new ServerRequest(123, "item/tool/requestUserInput", Map.of("threadId", id))); }
+    }
+}

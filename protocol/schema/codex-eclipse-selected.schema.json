@@ -1,0 +1,326 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "SPDX-License-Identifier: Apache-2.0. Adapted Codex App Server protocol projection; see NOTICE.",
+  "title": "Codex App Server DTO subset used by Codex for Eclipse",
+  "description": "Stable Java DTO projection. It is validated against the version-specific schema emitted by Codex before DTO generation.",
+  "definitions": {
+    "AccountInfo": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "planType": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "AccountReadResult": {
+      "type": "object",
+      "properties": {
+        "account": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AccountInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requiresOpenaiAuth": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RateLimitWindow": {
+      "type": "object",
+      "properties": {
+        "usedPercent": {
+          "type": "integer"
+        },
+        "windowDurationMins": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "resetsAt": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "RateLimitSnapshot": {
+      "type": "object",
+      "properties": {
+        "primary": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RateLimitWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "secondary": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RateLimitWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "planType": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rateLimitReachedType": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "RateLimitsReadResult": {
+      "type": "object",
+      "properties": {
+        "rateLimits": {
+          "$ref": "#/definitions/RateLimitSnapshot"
+        }
+      }
+    },
+    "LoginStartResult": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "loginId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "authUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verificationUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "userCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ModelInfo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-source-names": [
+            "id",
+            "model"
+          ]
+        },
+        "displayName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "defaultReasoningEffort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "supportedReasoningEfforts": {
+          "type": "array",
+          "items": {}
+        },
+        "raw": {
+          "type": "object",
+          "x-source-object": true
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "ModelListResult": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ModelInfo"
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ThreadSummary": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "preview": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "modelProvider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "integer"
+        },
+        "recencyAt": {
+          "type": "integer"
+        },
+        "raw": {
+          "type": "object",
+          "x-source-object": true
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "ThreadListResult": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadSummary"
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "backwardsCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ThreadSnapshot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "preview": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "modelProvider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turns": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "raw": {
+          "type": "object",
+          "x-source-object": true
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  }
+}

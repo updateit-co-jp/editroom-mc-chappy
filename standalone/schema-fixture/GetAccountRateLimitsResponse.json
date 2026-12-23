@@ -1,0 +1,68 @@
+{
+  "title": "GetAccountRateLimitsResponse",
+  "type": "object",
+  "properties": {
+    "rateLimits": {
+      "$ref": "#/definitions/RateLimitSnapshot"
+    }
+  },
+  "definitions": {
+    "RateLimitSnapshot": {
+      "type": "object",
+      "properties": {
+        "primary": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RateLimitWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "secondary": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RateLimitWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "planType": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rateLimitReachedType": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "RateLimitWindow": {
+      "type": "object",
+      "properties": {
+        "usedPercent": {
+          "type": "integer"
+        },
+        "windowDurationMins": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "resetsAt": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

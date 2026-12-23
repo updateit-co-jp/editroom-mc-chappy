@@ -1,0 +1,8 @@
+{
+  "title": "LoginAccountResponse",
+  "oneOf": [
+    {"type": "object", "properties": {"type": {"const": "apiKey"}}},
+    {"type": "object", "properties": {"type": {"const": "chatgpt"}, "loginId": {"type": "string"}, "authUrl": {"type": "string"}}},
+    {"type": "object", "properties": {"type": {"const": "deviceCode"}, "verificationUrl": {"type": "string"}, "userCode": {"type": "string"}}}
+  ]
+}

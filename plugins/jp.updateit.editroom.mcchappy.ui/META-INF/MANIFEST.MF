@@ -1,0 +1,23 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: EDITROOM-mc-chappy UI
+Bundle-SymbolicName: jp.updateit.editroom.mcchappy.ui;singleton:=true
+Bundle-Version: 1.0.0.qualifier
+Bundle-Activator: jp.updateit.editroom.mcchappy.ui.CodexPlugin
+Bundle-Vendor: update it, Inc.
+Require-Bundle: org.eclipse.ui,
+ org.eclipse.core.runtime,
+ org.eclipse.core.filesystem,
+ org.eclipse.core.resources,
+ org.eclipse.jface,
+ org.eclipse.jface.text,
+ org.eclipse.ui.workbench.texteditor,
+ org.eclipse.ui.ide,
+ org.eclipse.compare,
+ org.eclipse.core.jobs,
+ org.eclipse.equinox.preferences,
+ jp.updateit.editroom.mcchappy.core
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Provide-Capability: jp.updateit.editroom.mcchappy.transcript.fonts;version:Version="1.0.0"
+Bundle-ActivationPolicy: lazy
+Automatic-Module-Name: jp.updateit.editroom.mcchappy.ui

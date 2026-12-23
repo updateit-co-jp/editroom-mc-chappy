@@ -1,0 +1,114 @@
+name: Release Build
+
+# Tags follow the EDITROOM rule: vX.Y.Z-dev001..dev999 (pre-release) or vX.Y.Z (stable).
+# A manual run rehearses a planned tag without creating a tag or a Release.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      planned_tag:
+        description: "Planned tag to rehearse, for example v1.0.0-dev001"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      release-version: ${{ steps.plan.outputs.release-version }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Validate the release tag
+        id: plan
+        env:
+          RELEASE_TAG: ${{ inputs.planned_tag || github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/release-plan.py --test
+          python3 -B tools/release-plan.py "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+          fi
+
+      - name: Require release notes
+        env:
+          RELEASE_VERSION: ${{ steps.plan.outputs.release-version }}
+        run: test -s "release-notes/RELEASE_NOTES_$RELEASE_VERSION.md"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Validate sources
+        run: |
+          python3 -B tools/verify-workspace-import.py
+          python3 -B tools/verify-build-layout.py
+          python3 -B tools/test_validate_p2_archive.py
+
+      - name: Build release archives
+        env:
+          QUALIFIER: ${{ steps.plan.outputs.qualifier }}
+          RELEASE_VERSION: ${{ steps.plan.outputs.release-version }}
+        run: |
+          ./mvnw -B -ntp clean verify \
+            -DforceContextQualifier="$QUALIFIER" \
+            -Dcodex.release.version="$RELEASE_VERSION"
+
+      - name: Validate archives and packaged versions
+        env:
+          RELEASE_VERSION: ${{ steps.plan.outputs.release-version }}
+          PRODUCT_VERSION: ${{ steps.plan.outputs.product-version }}
+        run: |
+          python3 -B tools/collect-build-output.py
+          python3 -B tools/verify-release-version.py "$RELEASE_VERSION" "$PRODUCT_VERSION"
+          cd dist && sha256sum -c ./*.sha256
+
+      - name: Hand over the verified archives
+        uses: actions/upload-artifact@v5
+        with:
+          name: release-archives
+          if-no-files-found: error
+          path: |
+            dist/*.zip
+            dist/*.sha256
+
+  draft-release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout release notes
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: release-archives
+          path: dist
+      - name: Create GitHub Release draft
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/*.sha256
+          body_path: release-notes/RELEASE_NOTES_${{ needs.build.outputs.release-version }}.md
+          prerelease: ${{ needs.build.outputs.prerelease == 'true' }}
+          fail_on_unmatched_files: true
+          draft: true

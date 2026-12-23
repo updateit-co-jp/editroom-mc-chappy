@@ -1,0 +1,372 @@
+package jp.updateit.editroom.mcchappy.ui;
+
+import java.nio.file.*;
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import java.util.function.BooleanSupplier;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.widgets.*;
+import org.eclipse.compare.CompareUI;
+import jp.updateit.editroom.mcchappy.core.*;
+import jp.updateit.editroom.mcchappy.ui.FileChangeSupport.Review;
+
+/** Actual View methods joined to actual JSON-RPC, history storage and SWT row data. */
+public final class ChangedFilesIntegrationHarness {
+    private final Object runDisplayLock = new Object();
+    private final ThreadLocal<Long> notificationEpoch = new ThreadLocal<>();
+    private long displayEpoch, selectedRunSequence;
+    private boolean viewDisposed;
+    private String threadId;
+    private Path currentCwd;
+    private CodexTurnCoordinator.Run selectedRun;
+    private final FileChangeSupport fileChanges = new FileChangeSupport();
+    private final CodexFileChangeTracker changeTracker = new CodexFileChangeTracker(fileChanges);
+    private final Set<String> changedFilesHistoryLoading = ConcurrentHashMap.newKeySet();
+    private final Set<String> changedFilesHistoryLoaded = ConcurrentHashMap.newKeySet();
+    private final Set<String> changedFilesHistoryFailed = ConcurrentHashMap.newKeySet();
+    private final Map<String, Long> changedFilesHistoryGeneration = new ConcurrentHashMap<>();
+    private final Queue<Runnable> callbacks = new ConcurrentLinkedQueue<>();
+    private final CountingShell shell = new CountingShell();
+    private final Table changedFilesTable = new Table(shell, SWT.NONE);
+    private final Label changedFilesLabel = new Label(shell, SWT.NONE);
+    private String changedFilesDisplayedThread;
+    private int changedFilesCount;
+    private int shownButtonCount;
+    private List<Review> displayedFileReviews = List.of();
+    private CodexUiService service = new CodexUiService();
+    private final Renderer chatRenderer = new Renderer();
+    private final Timing turnTimingStore = null;
+    private final AtomicInteger presented = new AtomicInteger();
+
+    // __VIEW_METHODS__
+
+    private void ui(Runnable callback) { callbacks.add(callback); }
+    private void resizeAuxiliaryTable(Table table) { }
+    private void updateChangedFilesButton() { shownButtonCount = changedFilesCount; }
+    private void refreshSavedThreadFileResults() { }
+    private void refreshRunHistoryRow(CodexTurnCoordinator.Run run) { }
+    private void applyRunState(CodexTurnCoordinator.Run run) { }
+    private void flushPendingTranscriptUpdatesNow() { }
+    private void onNotification(String method, Map<String,Object> params) {
+        require(notificationEpoch.get() != null, "run presentation must retain its selected epoch");
+        presented.incrementAndGet();
+    }
+    private Site getSite() { return new Site(shell); }
+    private record Site(Shell shell) { Shell getShell() { return shell; } }
+    private static final class CountingShell extends Shell {
+        int layouts;
+        @Override public void layout(boolean changed, boolean all) { layouts++; }
+    }
+    private static final class Timing {
+        OptionalLong get(String thread, String turn) { return OptionalLong.empty(); }
+        void put(String thread, String turn, long elapsed) { }
+    }
+    private final class Renderer {
+        FileChangeRecord last;
+        final Map<String, FileChangeRecord> byTurn = new LinkedHashMap<>();
+        int refreshCount;
+        void appendFileChanges(String turn, FileChangeRecord files) { last = files; byTurn.put(turn, files); }
+        void refreshFileChangesForVisibleTurns() {
+            refreshCount++;
+            for (String turn : new ArrayList<>(byTurn.keySet()))
+                appendFileChanges(turn, fileChanges.filesForTurn(threadId, turn));
+        }
+    }
+    private void drain() {
+        int remaining = 1000;
+        for (Runnable callback; (callback = callbacks.poll()) != null;) {
+            if (--remaining == 0) throw new AssertionError("callback loop");
+            callback.run();
+        }
+    }
+    private void select(CodexTurnCoordinator.Run run) {
+        selectedRun = run; threadId = run.threadId(); currentCwd = run.submission().cwd(); displayEpoch++;
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path cwd = Files.createTempDirectory("codex-changes-wire-");
+        try {
+            liveWireAndPane(args[0], cwd);
+            staleHistoryCompletion(cwd);
+            reconnectWhilePaging(cwd);
+            offlineRestoration(cwd);
+            lateFinishedRunFileResults(cwd);
+            priorTurnBackfill(cwd, false);
+            priorTurnBackfill(cwd, true);
+            cumulativeSelectionAfterRefresh(cwd);
+        } finally {
+            try (var files = Files.walk(cwd)) {
+                for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(file);
+            }
+        }
+        System.out.println("REAL JSON-RPC -> VIEW -> CHANGED FILES / COMPARE / HISTORY RACE REGRESSION PASSED");
+    }
+
+    private static void liveWireAndPane(String fixture, Path cwd) throws Exception {
+        Files.createDirectories(cwd.resolve("src"));
+        Files.writeString(cwd.resolve("src/日本語.txt"), "old\n");
+        var view = new ChangedFilesIntegrationHarness();
+        var run = new CodexTurnCoordinator.Run("changes-thread", "turn-live", cwd);
+        view.select(run);
+        view.service.connected = false;
+        CountDownLatch patch = new CountDownLatch(1), done = new CountDownLatch(1);
+        AtomicLong sequence = new AtomicLong();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        try (CodexAppServerClient client = CodexAppServerClient.launch(List.of("python3", fixture), cwd,
+                new JsonRpcListener() {
+                    @Override public void onNotification(String method, Map<String,Object> params) {
+                        try {
+                            view.changeTracker.onRunNotification(run, method, params);
+                            view.onRunEvent(run, new RunEventJournal.Event(sequence.incrementAndGet(), method, params));
+                            if (method.equals("item/fileChange/patchUpdated")) patch.countDown();
+                            if (method.equals("turn/completed")) done.countDown();
+                        } catch (Throwable error) { failure.set(error); patch.countDown(); done.countDown(); }
+                    }
+                }, Duration.ofSeconds(5), Duration.ofSeconds(5))) {
+            client.initialize("changes_test", "Changes test", "0.15.4").get(5, TimeUnit.SECONDS);
+            client.startThread(cwd, "fixture", List.of()).get(5, TimeUnit.SECONDS);
+            client.startTurn(run.threadId(), "edit", cwd, "fixture", null, "default").get(5, TimeUnit.SECONDS);
+            require(patch.await(5, TimeUnit.SECONDS), "initialize must not suppress patchUpdated");
+            if (failure.get() != null) throw new AssertionError("patch collection failed", failure.get());
+            // Barrier: the production tracker has captured contents before the test edit.
+            Files.writeString(cwd.resolve("src/日本語.txt"), "new\n");
+            Files.writeString(cwd.resolve("added.txt"), "added content\n");
+            client.threadRead(run.threadId(), true).get(5, TimeUnit.SECONDS);
+            require(done.await(5, TimeUnit.SECONDS), "compact completion missing");
+            if (failure.get() != null) throw new AssertionError("completion collection failed", failure.get());
+            run.busy = false;
+            view.drain();
+            require(view.presented.get() == sequence.get(), "worker notification must be presented exactly once");
+            require(view.changedFilesHistoryGeneration.get(run.threadId()) == 2L,
+                    "start/end must each be collected once, independently of presentation");
+            require(view.changedFilesTable.getItemCount() == 2,
+                    "compact completion must retain patch paths in the actual Changed files table");
+            require(view.changedFilesLabel.getText().startsWith("Changed files (2)"), "count and visible rows disagree");
+            require(view.changedFilesTable.getItems()[1].getText(1).equals("src/日本語.txt"),
+                    "pane must show project-relative Unicode paths");
+            var ref = view.fileChanges.reference(run.threadId(), run.turnId(), TurnFileChanges.SUMMARY_ID,
+                    new FileChangeRecord.File("src/日本語.txt", "update"), cwd);
+            HistoricalFileReview beforeHistory = view.fileChanges.turnReview(ref);
+            require(beforeHistory != null && beforeHistory.available()
+                    && beforeHistory.before().equals("old\n") && beforeHistory.after().equals("new\n"),
+                    "link must compare captured request before/after after a compact completion");
+            ThreadDetailsPage page = client.readThreadDetailsPage(run.threadId(), null).get(5, TimeUnit.SECONDS);
+            view.service.connected = true; view.service.pages = List.of(page);
+            view.changeTracker.onRunFinished(run, null);
+            view.onRunFinished(run, null);
+            await(view, () -> view.changedFilesHistoryLoaded.contains(run.threadId()));
+            Files.writeString(cwd.resolve("src/日本語.txt"), "unrelated later edit\n");
+            view.changedFilesTable.setSelection(1);
+            CompareUI.lastInput = null;
+            view.openSelectedChangedFile();
+            await(view, () -> CompareUI.lastInput != null);
+            var input = (CodexCompareEditorInput) CompareUI.lastInput;
+            var diff = (org.eclipse.compare.structuremergeviewer.DiffNode) input.prepareInput(null);
+            String left = new String(((org.eclipse.compare.IStreamContentAccessor) diff.getLeft()).getContents().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            String right = new String(((org.eclipse.compare.IStreamContentAccessor) diff.getRight()).getContents().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            require(right.contains("old") && left.contains("new") && !left.contains("unrelated"),
+                    "pane double-click must receive actual saved compare contents, never current disk");
+            int count = view.changedFilesTable.getItemCount();
+            view.showChangedFiles("old-unselected-thread");
+            require(view.changedFilesTable.getItemCount() == count, "late repaint must not blank a different thread");
+
+            // Background events use exactly the same collection path, with no selected UI callback.
+            var background = new CodexTurnCoordinator.Run("background", "turn-background", cwd);
+            int rendered = view.presented.get();
+            view.workerNotification(background, "turn/started", Map.of("turn", Map.of("id", background.turnId())));
+            view.workerNotification(background, "turn/diff/updated", Map.of("diff",
+                    "--- a/background.txt\n+++ b/background.txt\n@@ -1 +1 @@\n-before\n+after\n"));
+            view.workerNotification(background, "turn/completed", Map.of("turn", Map.of("id", background.turnId(), "items", List.of())));
+            view.drain();
+            require(view.presented.get() == rendered, "background work must not paint the selected conversation");
+            require(view.fileChanges.reviewsForThread(background.threadId()).size() == 1, "background aggregate path missing");
+            view.select(background); view.showChangedFiles(background.threadId());
+            require(view.changedFilesTable.getItemCount() == 1, "reopened background result must populate the pane");
+        }
+    }
+
+    private void workerNotification(CodexTurnCoordinator.Run run, String method, Map<String, Object> params) {
+        changeTracker.onRunNotification(run, method, params);
+        onRunNotification(run, method, params);
+    }
+
+    private static void staleHistoryCompletion(Path cwd) throws Exception {
+        var view = new ChangedFilesIntegrationHarness();
+        var run = new CodexTurnCoordinator.Run("race-thread", "race-turn", cwd);
+        view.select(run);
+        var service = new BlockingHistory(); view.service = service;
+        view.loadAllThreadChangedFiles(run.threadId(), cwd);
+        await(view, () -> service.calls == 1);
+        // The first read saw an empty turn just before the final file edit was saved.
+        run.busy = false; view.onRunFinished(run, null);
+        service.first.complete(new ThreadDetailsPage(List.of(), null));
+        await(view, () -> service.calls == 2 && view.changedFilesHistoryLoaded.contains(run.threadId()));
+        require(view.changedFilesTable.getItemCount() == 1,
+                "a stale empty read must be followed by the completed turn's full history");
+        require(view.fileChanges.turnSummaries(run.threadId()).get(run.turnId()).files().size() == 1,
+                "pane and per-turn change history must share restored metadata");
+    }
+
+    private static void reconnectWhilePaging(Path cwd) throws Exception {
+        var view = new ChangedFilesIntegrationHarness();
+        var run = new CodexTurnCoordinator.Run("reconnect-history", "reconnect-turn", cwd);
+        view.select(run);
+        run.busy = false;
+        var service = new TransportRotationHistory();
+        view.service = service;
+        view.loadAllThreadChangedFiles(run.threadId(), cwd);
+        await(view, () -> service.calls == 1);
+        service.generation++;
+        service.oldPage.complete(transportPage("stale.txt", "old-connection-cursor"));
+        await(view, () -> service.calls == 2 && view.changedFilesHistoryLoaded.contains(run.threadId()));
+        require(service.secondCursor == null, "reconnected history reused a stale cursor");
+        require(view.fileChanges.reviewsForThread(run.threadId()).stream()
+                .map(review -> review.resolvedPath().getFileName().toString())
+                .toList().equals(List.of("fresh.txt")), "old transport's file list must not be published");
+    }
+
+    private static ThreadDetailsPage transportPage(String filename, String cursor) {
+        return new ThreadDetailsPage(List.of(Map.of("id", "reconnect-turn", "status", "completed",
+                "items", List.of(Map.of("id", filename, "type", "fileChange", "status", "completed",
+                        "changes", List.of(Map.of("path", filename, "kind", Map.of("type", "add"),
+                                "diff", filename + "\n")))))), cursor);
+    }
+
+    private static final class TransportRotationHistory extends CodexUiService {
+        final CompletableFuture<ThreadDetailsPage> oldPage = new CompletableFuture<>();
+        String secondCursor;
+        @Override synchronized CompletableFuture<ThreadDetailsPage> readThreadDetailsPage(
+                String thread, String cursor, boolean items) {
+            if (++calls == 1) return oldPage;
+            secondCursor = cursor;
+            return CompletableFuture.completedFuture(transportPage("fresh.txt", null));
+        }
+    }
+
+    private static void offlineRestoration(Path cwd) throws Exception {
+        Path history = cwd.resolve("saved-history");
+        var first = new FileChangeSupport(); first.setHistoryDirectory(history);
+        first.startTurn("offline", "offline-turn", cwd);
+        first.acceptTurnDiff(Map.of("threadId", "offline", "turnId", "offline-turn", "diff",
+                "--- a/offline.txt\n+++ b/offline.txt\n@@ -1 +1 @@\n-a\n+b\n"));
+        first.completeTurn("offline", "offline-turn");
+        first.pendingHistoryWrites().get(5, TimeUnit.SECONDS);
+        var restored = new ChangedFilesIntegrationHarness();
+        restored.fileChanges.setHistoryDirectory(history);
+        restored.select(new CodexTurnCoordinator.Run("offline", "offline-turn", cwd));
+        restored.selectedRun.busy = false; restored.service.connected = false;
+        restored.loadAllThreadChangedFiles("offline", cwd);
+        await(restored, () -> !restored.changedFilesHistoryLoading.contains("offline") && restored.changedFilesTable.getItemCount() == 1);
+        require(restored.service.calls == 0, "offline local history restore must not require a control RPC");
+    }
+
+    private static void lateFinishedRunFileResults(Path cwd) throws Exception {
+        var view = new ChangedFilesIntegrationHarness();
+        var run = new CodexTurnCoordinator.Run("late-finished", "late-turn", cwd);
+        view.select(run);
+        view.service.connected = false;
+        run.busy = false;
+        view.changeTracker.onRunFinished(run, new java.io.IOException("fixture exit"));
+        view.onRunFinished(run, new java.io.IOException("fixture exit"));
+        await(view, () -> !view.changedFilesHistoryLoading.contains(run.threadId()));
+        require(view.changedFilesTable.getItemCount() == 0, "finish must paint before the accepted item lands");
+        view.workerNotification(run, "item/completed", Map.of("threadId", run.threadId(),
+                "turnId", run.turnId(), "item", Map.of("id", "accepted-item", "type", "fileChange",
+                        "changes", List.of(Map.of("path", "accepted.txt", "kind", Map.of("type", "add"),
+                                "diff", "accepted before termination\n")))));
+        await(view, () -> view.changedFilesTable.getItemCount() == 1
+                && view.chatRenderer.last != null && view.chatRenderer.last.files().size() == 1);
+        require(view.service.calls == 0,
+                "a late accepted item must restore the conversation result without requiring a history connection");
+    }
+
+
+    private static void priorTurnBackfill(Path cwd, boolean liveNext) throws Exception {
+        var view = new ChangedFilesIntegrationHarness();
+        var run = new CodexTurnCoordinator.Run("prior-thread-" + liveNext, "turn-B", cwd);
+        view.select(run); run.busy = liveNext;
+        // A may initially have a partial result, or no visible file block at all.
+        var partial = new FileChangeRecord(TurnFileChanges.SUMMARY_ID, liveNext ? List.of()
+                : List.of(new FileChangeRecord.File("known.txt", "add")));
+        view.chatRenderer.appendFileChanges("turn-A", partial);
+        Map<String,Object> previous = Map.of("id","turn-A","status","completed","items",List.of(
+            Map.of("id","edit-A","type","fileChange","status","completed","changes",List.of(
+                Map.of("path","known.txt","kind",Map.of("type","add"),"diff","known\n"),
+                Map.of("path","late.txt","kind",Map.of("type","add"),"diff","late\n")))));
+        Map<String,Object> latest = Map.of("id","turn-B","status",liveNext ? "inProgress" : "completed","items",List.of());
+        view.service.pages = List.of(new ThreadDetailsPage(List.of(previous,latest), null));
+        view.loadAllThreadChangedFiles(run.threadId(), cwd);
+        await(view, () -> view.changedFilesHistoryLoaded.contains(run.threadId()) && view.chatRenderer.refreshCount > 0);
+        int shared = view.fileChanges.filesForTurn(run.threadId(), "turn-A").files().size();
+        int rendered = view.chatRenderer.byTurn.get("turn-A").files().size();
+        require(shared==2 && rendered==2,
+                "full-history callback must update earlier requests while the selected run is live or complete");
+        require(!liveNext || !view.chatRenderer.byTurn.containsKey("turn-B"),
+                "history enrichment must not prematurely finalize the running request");
+        System.out.println("Prior-turn View backfill: liveNext="+liveNext+"; shared files="+shared+"; rendered files="+rendered);
+    }
+
+    private static void cumulativeSelectionAfterRefresh(Path cwd) throws Exception {
+        var view = new ChangedFilesIntegrationHarness();
+        var run = new CodexTurnCoordinator.Run("selection-thread", "turn-select", cwd);
+        view.select(run); view.service.connected=false;
+        view.workerNotification(run,"item/completed",Map.of("threadId",run.threadId(),"turnId",run.turnId(),
+            "item",Map.of("id","edit","type","fileChange","status","completed","changes",List.of(
+                Map.of("path","a.txt","kind",Map.of("type","add"),"diff","a\n"),
+                Map.of("path","b.txt","kind",Map.of("type","add"),"diff","b\n")))));
+        view.drain();
+        require(view.changedFilesTable.getItemCount()==2,"fixture requires two rows");
+        view.changedFilesTable.setSelection(1);
+        view.changedFilesTable.setTopIndex(1);
+        TableItem selected = view.changedFilesTable.getItem(1);
+        int layoutsBefore = view.shell.layouts;
+        view.showChangedFiles(run.threadId());
+        require(view.shell.layouts == layoutsBefore, "unchanged summaries triggered another layout");
+        require(view.changedFilesTable.getSelectionIndex()==1 && view.changedFilesTable.getItem(1)==selected,
+                "identical-row refresh must preserve selection and avoid recreating rows");
+        view.workerNotification(run,"item/completed",Map.of("threadId",run.threadId(),"turnId",run.turnId(),
+            "item",Map.of("id","edit-zero","type","fileChange","status","completed","changes",List.of(
+                Map.of("path","0.txt","kind",Map.of("type","add"),"diff","zero\n")))));
+        view.drain();
+        require(view.shell.layouts > layoutsBefore && view.changedFilesLabel.getText().contains("(3)"),
+                "changing the summary still needs layout");
+        int index = view.changedFilesTable.getSelectionIndex();
+        require(index >= 0 && ((Review)view.changedFilesTable.getItem(index).getData()).resolvedPath().equals(cwd.resolve("b.txt")),
+                "new rows must retain the selected file identity");
+        require(((Review)view.changedFilesTable.getItem(view.changedFilesTable.getTopIndex()).getData()).resolvedPath().equals(cwd.resolve("b.txt")),
+                "new rows must retain the top visible file identity");
+        var other = new CodexTurnCoordinator.Run("selection-other", "other", cwd);
+        view.select(other);
+        view.workerNotification(other,"item/completed",Map.of("threadId",other.threadId(),"turnId",other.turnId(),
+            "item",Map.of("id","other-edit","type","fileChange","status","completed","changes",List.of(
+                Map.of("path","b.txt","kind",Map.of("type","add"),"diff","other\n")))));
+        view.drain();
+        require(view.changedFilesTable.getSelectionIndex()==-1,
+                "switching threads must not inherit a different request's selection");
+        require(view.shownButtonCount == 1, "the changed-files button must count the selected thread");
+        view.resetChangedFiles("no thread selected");
+        require(view.shownButtonCount == 0, "a new thread must not keep the previous thread's changed-files count");
+        System.out.println("CUMULATIVE TABLE IDENTITY / IDENTICAL ROWS / SELECTION / SCROLL / THREAD SWITCH PASSED");
+    }
+
+    private static final class BlockingHistory extends CodexUiService {
+        final CompletableFuture<ThreadDetailsPage> first = new CompletableFuture<>();
+        @Override synchronized CompletableFuture<ThreadDetailsPage> readThreadDetailsPage(String thread, String cursor, boolean items) {
+            calls++;
+            if (calls == 1) return first;
+            if (calls > 2) throw new AssertionError("final history must not loop");
+            return CompletableFuture.completedFuture(new ThreadDetailsPage(List.of(Map.of(
+                    "id", "race-turn", "items", List.of(Map.of("id", "saved-edit", "type", "fileChange", "status", "completed",
+                            "changes", List.of(Map.of("path", "late.txt", "kind", Map.of("type", "add"), "diff", "late content\n")))))), null));
+        }
+    }
+    private static void await(ChangedFilesIntegrationHarness view, BooleanSupplier ready) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) { view.drain(); if (ready.getAsBoolean()) return; Thread.sleep(5); }
+        throw new AssertionError("asynchronous change result timed out");
+    }
+    private static void require(boolean value, String message) { if (!value) throw new AssertionError(message); }
+}
+

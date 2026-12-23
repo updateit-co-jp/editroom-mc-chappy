@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@SCRIPT_HASH@'; style-src 'sha256-@STYLE_HASH@'; base-uri 'none'; form-action 'none'; object-src 'none'; connect-src 'none'; frame-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MC-Chappy</title>
+<style>@STYLE@</style>
+</head>
+<body>
+<div id="find" role="search" hidden>
+  <input id="query" type="text" autocomplete="off" spellcheck="false" maxlength="512">
+  <output id="count" role="status" aria-live="polite"></output>
+  <div id="find-buttons">
+    <button id="previous" type="button">↑</button>
+    <button id="next" type="button">↓</button>
+    <button id="close" type="button">×</button>
+  </div>
+</div>
+<div id="thread-tools" hidden><button type="button" id="copy-thread"></button></div>
+<div id="copy-feedback" role="status" aria-live="polite"></div>
+<main id="log" role="log" aria-live="polite" aria-relevant="additions" aria-label="MC-Chappy" tabindex="0"></main>
+<div id="menu" role="menu" hidden></div>
+<script>@SCRIPT@</script>
+</body>
+</html>

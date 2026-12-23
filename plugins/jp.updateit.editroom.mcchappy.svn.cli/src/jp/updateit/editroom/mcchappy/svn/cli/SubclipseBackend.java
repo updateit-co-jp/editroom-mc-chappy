@@ -1,0 +1,466 @@
+package jp.updateit.editroom.mcchappy.svn.cli;
+
+import java.io.File;
+import java.io.InputStream;
+import java.lang.reflect.*;
+import java.nio.file.*;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.eclipse.core.runtime.Platform;
+import org.osgi.framework.Bundle;
+import jp.updateit.editroom.mcchappy.core.svn.*;
+import jp.updateit.editroom.mcchappy.core.svn.SvnResult.*;
+
+/** Optional bridge to the installed Subclipse API. No bundled Java SVN implementation. */
+public final class SubclipseBackend implements SvnBackend {
+    private static final String CORE = "org.tigris.subversion.subclipse.core";
+    private static final String API = "org.tigris.subversion.svnclientadapter.";
+    @Override public String id() { return "subclipse"; }
+
+    @Override public SvnAvailability availability() {
+        try (Client client = connect()) {
+            return new SvnAvailability(true, Platform.getBundle(CORE).getVersion().toString(),
+                    "Subclipse / " + client.adapter.getClass().getSimpleName());
+        } catch (Exception | LinkageError e) {
+            return new SvnAvailability(false, "", diagnostic(e));
+        }
+    }
+
+    private static Client connect() throws Exception {
+        Bundle bundle = Platform.getBundle(CORE);
+        if (bundle == null) throw new SvnToolException("Subclipse is not installed. Install Subclipse and its JavaHL connector, then restart Eclipse.");
+        bundle.start(Bundle.START_TRANSIENT);
+        Class<?> provider = bundle.loadClass("org.tigris.subversion.subclipse.core.SVNProviderPlugin");
+        Object plugin = provider.getMethod("getPlugin").invoke(null);
+        if (plugin == null) throw new SvnToolException("Subclipse could not start; see Eclipse Error Log.");
+        Object manager = call(plugin, "getSVNClientManager");
+        Object adapter = call(plugin, "getSVNClient");
+        if (adapter == null) throw new SvnToolException("Subclipse has no working SVN connector. Configure JavaHL in Preferences > Team > SVN.");
+        Client client = new Client(manager, adapter);
+        // Explicitly exclude SVNKit and command-line adapters, including inherited implementations.
+        boolean javaHL = false;
+        for (Class<?> type = adapter.getClass(); type != null; type = type.getSuperclass()) {
+            String name = type.getName().toLowerCase(Locale.ROOT);
+            javaHL |= name.contains("javahl") || name.contains("jhlclientadapter");
+        }
+        if (!javaHL) {
+            client.close();
+            throw new SvnToolException("Select the JavaHL connector in Preferences > Team > SVN. SVNKit and command-line connectors are not supported.");
+        }
+        return client;
+    }
+
+    @Override public SvnResult execute(SvnResolvedRequest resolved, SvnExecutionContext context) throws SvnToolException {
+        context.checkActive();
+        try (Client client = connect()) {
+            AtomicBoolean finished = new AtomicBoolean();
+            Thread watcher = Thread.ofVirtual().start(() -> {
+                while (!finished.get()) {
+                    try { context.checkActive(); Thread.sleep(100); }
+                    catch (SvnToolException cancelled) {
+                        synchronized (finished) {
+                            if (!finished.get()) try { call(client.adapter, "cancelOperation"); } catch (Exception ignored) { }
+                        }
+                        return;
+                    } catch (InterruptedException stopped) { return; }
+                }
+            });
+            try {
+                SvnResult result = execute(client, resolved, context);
+                context.checkActive();
+                return result;
+            } finally {
+                synchronized (finished) { finished.set(true); }
+                watcher.interrupt();
+                watcher.join();
+            }
+        } catch (SvnToolException e) { throw e; }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new SvnToolException("SVN operation cancelled", e); }
+        catch (Exception | LinkageError e) {
+            // Native exception messages may contain URLs/credentials. Do not send them to the model.
+            throw new SvnToolException("Subclipse SVN operation failed. Check Preferences > Team > SVN and Eclipse Error Log.", e);
+        }
+    }
+
+    private SvnResult execute(Client c, SvnResolvedRequest resolved, SvnExecutionContext context) throws Exception {
+        SvnRequest r = resolved.request();
+        File file = (r.operation() == SvnOperation.COMMIT ? resolved.paths().getFirst() : resolved.path()).toFile();
+        Object remote = null, peg = null;
+        String repositoryRoot = null;
+        if (r.url() != null) {
+            if (!r.operation().readOnly() || r.operation() == SvnOperation.STATUS) throw new SvnToolException("This SVN operation requires local paths");
+            repositoryRoot = string(call(c.adapter, "getInfo", file), "getRepository");
+            remote = c.url(SvnRepositoryTarget.resolve(r.url(), repositoryRoot));
+            peg = c.rev(r.repositoryPeg(), "HEAD");
+        }
+        switch (r.operation()) {
+        case LOG: {
+            List<LogEntry> out = new ArrayList<>();
+            Object[] rows = remote == null ? array(call(c.adapter, "getLogMessages", file, c.rev(r.revisionStart(), "HEAD"),
+                    c.rev(r.revisionEnd(), "1"), r.stopOnCopy(), r.verbose(), r.limit().longValue()))
+                    : array(call(c.adapter, "getLogMessages", remote, peg, c.rev(r.revisionStart(), "HEAD"),
+                    c.rev(r.revisionEnd(), "1"), r.stopOnCopy(), r.verbose(), r.limit().longValue()));
+            for (Object row : rows) {
+                context.checkActive(); List<ChangedPath> paths = new ArrayList<>();
+                if (r.verbose()) for (Object path : array(call(row, "getChangedPaths")))
+                    paths.add(new ChangedPath((Character) call(path, "getAction"), string(path, "getPath"),
+                            string(path, "getCopySrcPath"), revision(call(path, "getCopySrcRevision"))));
+                out.add(new LogEntry(number(call(row, "getRevision")), string(row, "getAuthor"),
+                        date(call(row, "getDate")), string(row, "getMessage"), List.copyOf(paths)));
+            }
+            return new LogResult(List.copyOf(out));
+        }
+        case CAT: {
+            try (InputStream in = (InputStream) (remote == null ? call(c.adapter, "getContent", file, c.rev(r.revision(), "BASE"))
+                    : call(c.adapter, "getContent", remote, c.rev(r.revision(), "HEAD"), peg))) {
+                byte[] bytes = in.readNBytes(SvnOutputLimiter.MAX_RAW_BYTES + 1);
+                if (bytes.length > SvnOutputLimiter.MAX_RAW_BYTES) throw new SvnToolException("SVN content exceeds the input limit");
+                for (byte b : bytes) if (b == 0) return new TextResult("", true);
+                String[] lines = new String(bytes, context.textCharset(file.toPath())).split("\\R", -1);
+                int start = Math.min(lines.length, r.startLine() - 1), end = Math.min(lines.length, start + r.maxLines());
+                return new TextResult(String.join("\n", Arrays.copyOfRange(lines, start, end)), false);
+            }
+        }
+        case STATUS: {
+            String depth = r.depth() == null ? "infinity" : r.depth();
+            List<StatusEntry> out = new ArrayList<>();
+            for (Object row : array(call(c.adapter, "getStatus", file, depth.equals("infinity"), r.verbose(), r.showUpdates(), true, r.noIgnore(), null))) {
+                context.checkActive(); File target = (File) call(row, "getFile");
+                if (!atDepth(file.toPath(), target.toPath(), depth, string(row, "getNodeKind").equals("dir"))) continue;
+                out.add(new StatusEntry(target.toPath().toString(), status(string(row, "getTextStatus")), status(string(row, "getPropStatus")),
+                        (Boolean) call(row, "isWcLocked"), (Boolean) call(row, "isSwitched"),
+                        (Boolean) call(row, "isFileExternal") || string(row, "getTextStatus").equals("external"),
+                        (Boolean) call(row, "hasTreeConflict"), status(string(row, "getRepositoryTextStatus")), revision(call(row, "getRevision"))));
+            }
+            return new StatusResult(List.copyOf(out));
+        }
+        case INFO: {
+            if (remote != null) return repositoryInfo(c, remote, peg, r, context);
+            String depth = r.depth() == null ? "empty" : r.depth();
+            if (r.revision() != null && !r.revision().equals("WORKING")) {
+                if (!depth.equals("empty")) throw new SvnToolException("Subclipse supports historical info at depth empty; use SVN CLI for recursive historical info.");
+                Object local = call(c.adapter, "getInfo", file);
+                Object row = call(c.adapter, "getInfo", call(local, "getUrl"), c.remoteRev(r.revision(), "BASE", local), c.remoteRev(null, "BASE", local));
+                return new InfoResult(List.of(info(row, file)));
+            }
+            List<InfoEntry> out = new ArrayList<>();
+            for (Object row : array(call(c.adapter, "getInfo", file, !depth.equals("empty")))) {
+                context.checkActive(); File target = (File) call(row, "getFile");
+                if (atDepth(file.toPath(), target.toPath(), depth, string(row, "getNodeKind").equals("dir"))) out.add(info(row, target));
+            }
+            return new InfoResult(List.copyOf(out));
+        }
+        case LIST: {
+            String depth = r.depth() == null ? "immediates" : r.depth(); List<ListEntry> out = new ArrayList<>();
+            if (depth.equals("empty")) return new ListResult(List.of());
+            for (Object row : array(call(c.adapter, "getList", remote == null ? file : remote, c.rev(r.revision(), "HEAD"), remote == null ? c.rev(null, "BASE") : peg, depth.equals("infinity")))) {
+                context.checkActive(); String kind = string(row, "getNodeKind");
+                if (depth.equals("files") && kind.equals("dir")) continue;
+                out.add(new ListEntry(string(row, "getPath"), kind, ((Number) call(row, "getSize")).longValue(),
+                        revision(call(row, "getLastChangedRevision")), string(row, "getLastCommitAuthor"), date(call(row, "getLastChangedDate"))));
+            }
+            return new ListResult(List.copyOf(out));
+        }
+        case PROPGET, PROPLIST: {
+            if (remote != null) return repositoryProperties(c, remote, peg, r, context);
+            String depth = r.depth() == null ? "empty" : r.depth(); Object[] properties;
+            if (r.revision() != null) {
+                if (!depth.equals("empty")) throw new SvnToolException("Subclipse supports historical properties at depth empty; use SVN CLI for recursive historical properties.");
+                Object local = call(c.adapter, "getInfo", file);
+                Object url = call(local, "getUrl");
+                properties = array(call(c.adapter, "getProperties", url, c.remoteRev(r.revision(), "BASE", local), c.remoteRev(null, "BASE", local), false));
+            } else properties = array(call(c.adapter, "getProperties", file, !depth.equals("empty")));
+            List<PropEntry> out = new ArrayList<>();
+            for (Object row : properties) {
+                context.checkActive(); File target = (File) call(row, "getFile"); if (target == null) target = file;
+                if (!atDepth(file.toPath(), target.toPath(), depth, Files.isDirectory(target.toPath()))) continue;
+                String name = string(row, "getName");
+                if (r.operation() == SvnOperation.PROPGET && !name.equals(r.propertyName())) continue;
+                out.add(new PropEntry(target.toString(), name, r.withValues() || r.operation() == SvnOperation.PROPGET ? string(row, "getValue") : null));
+            }
+            return new PropListResult(List.copyOf(out));
+        }
+        case BLAME: {
+            Object annotations = remote == null ? call(c.adapter, "annotate", file, c.rev(r.revisionStart(), "1"), c.rev(r.revisionEnd(), "BASE"))
+                    : call(c.adapter, "annotate", remote, c.rev(r.revisionStart(), "1"), c.rev(r.revisionEnd(), "HEAD"), peg, false, false);
+            List<BlameLine> out = new ArrayList<>(); int count = ((Number) call(annotations, "numberOfLines")).intValue();
+            for (int i = r.startLine() - 1; i < count && out.size() < r.maxLines(); i++) {
+                context.checkActive(); out.add(new BlameLine(i + 1, ((Number) call(annotations, "getRevision", i)).longValue(),
+                        (String) call(annotations, "getAuthor", i), (String) call(annotations, "getLine", i)));
+            }
+            return new BlameResult(List.copyOf(out));
+        }
+        case DIFF:
+            // Produce the patch in Java, so a user's Subversion external diff helper is never executed.
+            return remote == null ? internalDiff(c, file, r, context) : repositoryDiff(c, remote, peg, r, file, context);
+        case COMMIT: {
+            File[] files = resolved.paths().stream().map(Path::toFile).toArray(File[]::new);
+            long revision = ((Number) call(c.adapter, "commit", files, r.message(), false)).longValue();
+            if (revision < 0) throw new SvnToolException("SVN commit outcome is unknown; inspect history before retrying");
+            return new CommitResult(revision, resolved.paths().stream().map(Path::toString).toList());
+        }
+        }
+        throw new SvnToolException("Unsupported SVN operation");
+    }
+
+    private static InfoEntry repositoryInfoEntry(Object row, String target) throws Exception {
+        return new InfoEntry(target, string(row, "getUrlString"), string(row, "getRepository"), string(row, "getUuid"),
+                number(call(row, "getRevision")), string(row, "getNodeKind"), revision(call(row, "getLastChangedRevision")),
+                string(row, "getLastCommitAuthor"), date(call(row, "getLastChangedDate")), null);
+    }
+    private static InfoResult repositoryInfo(Client c, Object target, Object peg, SvnRequest r, SvnExecutionContext context) throws Exception {
+        String depth = r.depth() == null ? "empty" : r.depth();
+        Object rev = c.rev(r.revision(), "HEAD"), root = call(c.adapter, "getInfo", target, rev, peg);
+        String base = string(root, "getUrlString");
+        List<InfoEntry> out = new ArrayList<>(); out.add(repositoryInfoEntry(root, base));
+        if (!depth.equals("empty") && string(root, "getNodeKind").equals("dir")) {
+            Object[] entries = array(call(c.adapter, "getList", target, rev, peg, depth.equals("infinity")));
+            if (entries.length > 2000) throw new SvnToolException("SVN info exceeds the entry limit");
+            for (Object entry : entries) {
+                context.checkActive(); String relative = string(entry, "getPath");
+                if (relative.isEmpty() || relative.equals(".") || depth.equals("files") && string(entry, "getNodeKind").equals("dir")) continue;
+                String url = SvnRepositoryTarget.child(base, relative);
+                out.add(repositoryInfoEntry(call(c.adapter, "getInfo", c.url(url), rev, rev), url));
+            }
+        }
+        return new InfoResult(List.copyOf(out));
+    }
+    private static PropListResult repositoryProperties(Client c, Object target, Object peg, SvnRequest r, SvnExecutionContext context) throws Exception {
+        String depth = r.depth() == null ? "empty" : r.depth();
+        Object rev = c.rev(r.revision(), "HEAD");
+        String base = string(call(c.adapter, "getInfo", target, rev, peg), "getUrlString");
+        Object[] properties = array(call(c.adapter, "getProperties", target, rev, peg, !depth.equals("empty")));
+        if (properties.length > 2000) throw new SvnToolException("SVN properties exceed the entry limit");
+        List<PropEntry> out = new ArrayList<>();
+        for (Object property : properties) {
+            context.checkActive(); String name = string(property, "getName");
+            if (r.operation() == SvnOperation.PROPGET && !name.equals(r.propertyName())) continue;
+            String url = string(property, "getUrl"); if (url == null) url = base;
+            url = SvnRepositoryTarget.resolve(url, base);
+            String basePath = java.net.URI.create(base).getPath(), path = java.net.URI.create(url).getPath();
+            if (!path.equals(basePath)) {
+                String rest = path.substring((basePath.endsWith("/") ? basePath.length() - 1 : basePath.length()) + 1);
+                if (depth.equals("empty") || !depth.equals("infinity") && rest.contains("/")) continue;
+                if (depth.equals("files") && string(call(c.adapter, "getInfo", c.url(url), rev, peg), "getNodeKind").equals("dir")) continue;
+            }
+            out.add(new PropEntry(url, name, r.withValues() || r.operation() == SvnOperation.PROPGET ? string(property, "getValue") : null));
+        }
+        return new PropListResult(List.copyOf(out));
+    }
+    /** A repository patch uses only read APIs; configured external diff programs are never invoked. */
+    private static SvnResult repositoryDiff(Client c, Object target, Object peg, SvnRequest r, File anchor, SvnExecutionContext context) throws Exception {
+        Object from = c.rev(r.change() == null ? r.revisionFrom() : Long.toString(r.change() - 1), "HEAD");
+        Object to = c.rev(r.change() == null ? r.revisionTo() : r.change().toString(), "HEAD");
+        Object[] changes = array(call(c.adapter, "diffSummarize", target, peg, from, to, c.infinityDepth(), false));
+        if (changes.length > 2000) throw new SvnToolException("SVN diff exceeds the entry limit");
+        List<SummaryItem> summary = new ArrayList<>(); StringBuilder patch = new StringBuilder();
+        boolean fileTarget = string(call(c.adapter, "getInfo", target, peg, peg), "getNodeKind").equals("file");
+        for (Object change : changes) {
+            context.checkActive(); String kind = string(change, "getDiffKind");
+            boolean props = !r.ignoreProperties() && (Boolean) call(change, "propsChanged");
+            if (kind.equals("normal") && !props) continue;
+            String url = fileTarget ? target.toString() : SvnRepositoryTarget.child(target.toString(), string(change, "getPath"));
+            summary.add(new SummaryItem(kind.equals("normal") ? ' ' : Character.toUpperCase(kind.charAt(0)), props, url));
+            if (r.summarize()) continue;
+            Object node = c.url(url), side = kind.equals("deleted") ? from : to;
+            Object info = call(c.adapter, "getInfo", node, side, fileTarget ? peg : side);
+            if (string(info, "getNodeKind").equals("file") && !kind.equals("normal")) {
+                byte[] oldBytes = kind.equals("added") ? new byte[0] : repositoryContent(c, node, from, fileTarget ? peg : from);
+                byte[] newBytes = kind.equals("deleted") ? new byte[0] : repositoryContent(c, node, to, fileTarget ? peg : to);
+                if (!Arrays.equals(oldBytes, newBytes)) {
+                    boolean binary = false;
+                    for (byte[] bytes : List.of(oldBytes, newBytes)) for (byte b : bytes) if (b == 0) binary = true;
+                    if (binary) patch.append("Binary content differs: ").append(url).append('\n');
+                    else patch.append(SvnInternalDiff.unified(url, new String(oldBytes, context.textCharset(anchor.toPath())), new String(newBytes, context.textCharset(anchor.toPath()))));
+                }
+            }
+            if (props) {
+                Map<String,String> oldProps = kind.equals("added") ? Map.of() : propertyMap(array(call(c.adapter, "getProperties", node, from, fileTarget ? peg : from, false)));
+                Map<String,String> newProps = kind.equals("deleted") ? Map.of() : propertyMap(array(call(c.adapter, "getProperties", node, to, fileTarget ? peg : to, false)));
+                Set<String> names = new TreeSet<>(oldProps.keySet()); names.addAll(newProps.keySet());
+                for (String name : names) {
+                    String oldValue = oldProps.getOrDefault(name, ""), newValue = newProps.getOrDefault(name, "");
+                    if (!oldValue.equals(newValue) || oldProps.containsKey(name) != newProps.containsKey(name))
+                        patch.append("\nProperty changes on: ").append(url).append('\n').append(name).append('\n')
+                                .append(SvnInternalDiff.unified(name, oldValue, newValue));
+                }
+            }
+            if (patch.length() > SvnOutputLimiter.MAX_RAW_BYTES) throw new SvnToolException("SVN diff exceeds the input limit");
+        }
+        return r.summarize() ? new SummaryResult(List.copyOf(summary)) : new DiffResult(patch.toString());
+    }
+    private static byte[] repositoryContent(Client c, Object url, Object revision, Object peg) throws Exception {
+        try (InputStream in = (InputStream) call(c.adapter, "getContent", url, revision, peg)) {
+            byte[] bytes = in.readNBytes(SvnOutputLimiter.MAX_RAW_BYTES + 1);
+            if (bytes.length > SvnOutputLimiter.MAX_RAW_BYTES) throw new SvnToolException("SVN content exceeds the input limit");
+            return bytes;
+        }
+    }
+
+    private static SvnResult internalDiff(Client c, File file, SvnRequest r, SvnExecutionContext context) throws Exception {
+        String from = r.change() == null ? r.revisionFrom() : Long.toString(r.change() > 0 ? r.change() - 1 : -r.change());
+        String to = r.change() == null ? r.revisionTo() : Long.toString(r.change() > 0 ? r.change() : -r.change() - 1);
+        Object local = call(c.adapter, "getInfo", file);
+        if (r.summarize()) {
+            List<SummaryItem> out = new ArrayList<>();
+            for (Object row : array(call(c.adapter, "diffSummarize", call(local, "getUrl"), c.remoteRev(null, "BASE", local),
+                    c.remoteRev(from, "BASE", local), c.remoteRev(to, "HEAD", local), c.infinityDepth(), false))) {
+                context.checkActive();
+                String kind = string(row, "getDiffKind");
+                boolean properties = !r.ignoreProperties() && (Boolean) call(row, "propsChanged");
+                if (!kind.equals("normal") || properties) out.add(new SummaryItem(kind.equals("normal") ? ' ' : Character.toUpperCase(kind.charAt(0)),
+                        properties, string(row, "getPath")));
+            }
+            return new SummaryResult(List.copyOf(out));
+        }
+        if (string(local, "getNodeKind").equals("dir")) {
+            if (from != null) throw new SvnToolException("Use SVN CLI for historical directory patches; Subclipse supports historical directory summaries.");
+            StringBuilder patch = new StringBuilder(); int count = 0;
+            for (Object row : array(call(c.adapter, "getStatus", file, true, false, false, true, false, null))) {
+                context.checkActive();
+                if ((Boolean) call(row, "isFileExternal") || status(string(row, "getTextStatus")).equals("external")) continue;
+                String state = status(string(row, "getTextStatus"));
+                if (!Set.of("modified", "added", "deleted", "replaced", "normal").contains(state)) continue;
+                File child = (File) call(row, "getFile");
+                if (!child.toPath().toAbsolutePath().normalize().startsWith(file.toPath().toAbsolutePath().normalize()))
+                    throw new SvnToolException("Subclipse returned a path outside the diff target");
+                Path existing = child.toPath();
+                while (existing != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) existing = existing.getParent();
+                if (existing == null || !existing.toRealPath().startsWith(file.toPath().toRealPath()))
+                    throw new SvnToolException("Subclipse diff target resolves outside the selected directory");
+                if (++count > 2000) throw new SvnToolException("Subclipse diff exceeds the file limit; use SVN CLI");
+                Object identity = call(c.adapter, "getInfo", child);
+                patch.append(filePatch(c, child, r, context, identity, from, to));
+                if (patch.length() > SvnOutputLimiter.MAX_RAW_BYTES) throw new SvnToolException("SVN diff exceeds the input limit");
+            }
+            return new DiffResult(patch.toString());
+        }
+        return new DiffResult(filePatch(c, file, r, context, local, from, to));
+    }
+
+    private static String filePatch(Client c, File file, SvnRequest r, SvnExecutionContext context, Object local, String from, String to) throws Exception {
+        // Unlike native SVN, Java file streams follow symlinks. Do not read a link target as working content.
+        for (Path check = file.toPath().toAbsolutePath(); check != null; check = check.getParent())
+            if (Files.isSymbolicLink(check)) throw new SvnToolException("Use SVN CLI to diff symbolic links");
+        boolean directory = string(local, "getNodeKind").equals("dir");
+        byte[] before = new byte[0], after = new byte[0];
+        if (!directory) {
+            try (InputStream in = (InputStream) call(c.adapter, "getContent", file, c.rev(from, "BASE"))) {
+                before = in.readNBytes(SvnOutputLimiter.MAX_RAW_BYTES + 1);
+            }
+            if (to == null) {
+                if (Files.exists(file.toPath())) try (InputStream in = Files.newInputStream(file.toPath())) { after = in.readNBytes(SvnOutputLimiter.MAX_RAW_BYTES + 1); }
+            } else try (InputStream in = (InputStream) call(c.adapter, "getContent", file, c.rev(to, "WORKING"))) {
+                after = in.readNBytes(SvnOutputLimiter.MAX_RAW_BYTES + 1);
+            }
+        }
+        context.checkActive();
+        if (before.length > SvnOutputLimiter.MAX_RAW_BYTES || after.length > SvnOutputLimiter.MAX_RAW_BYTES) throw new SvnToolException("SVN diff exceeds the input limit");
+        for (byte[] bytes : List.of(before, after)) for (byte b : bytes) if (b == 0) throw new SvnToolException("Binary diff is unavailable");
+        StringBuilder patch = new StringBuilder(SvnInternalDiff.unified(file.toString(), new String(before, context.textCharset(file.toPath())),
+                new String(after, context.textCharset(file.toPath()))));
+        if (!r.ignoreProperties()) {
+            Object url = call(local, "getUrl");
+            boolean hasBase = from != null || number(call(local, "getRevision")) > 0;
+            Map<String, String> oldProperties = hasBase ? propertyMap(array(call(c.adapter, "getProperties", url, c.remoteRev(from, "BASE", local), c.remoteRev(null, "BASE", local), false))) : Map.of();
+            Map<String, String> newProperties = to == null && !Files.exists(file.toPath()) ? Map.of() : propertyMap(to == null ? array(call(c.adapter, "getProperties", file, false))
+                    : array(call(c.adapter, "getProperties", url, c.remoteRev(to, "BASE", local), c.remoteRev(null, "BASE", local), false)));
+            Set<String> names = new TreeSet<>(oldProperties.keySet()); names.addAll(newProperties.keySet());
+            for (String name : names) {
+                String oldValue = oldProperties.getOrDefault(name, ""), newValue = newProperties.getOrDefault(name, "");
+                if (!oldValue.equals(newValue) || oldProperties.containsKey(name) != newProperties.containsKey(name)) patch.append("\nProperty changes on: ").append(file).append('\n')
+                        .append(!oldProperties.containsKey(name) ? "Added: " : !newProperties.containsKey(name) ? "Deleted: " : "Modified: ").append(name).append('\n')
+                        .append(SvnInternalDiff.unified(name, oldValue, newValue));
+            }
+        }
+        return patch.toString();
+    }
+
+    private static Map<String, String> propertyMap(Object[] properties) throws Exception {
+        Map<String, String> result = new TreeMap<>();
+        long size = 0;
+        for (Object property : properties) {
+            String value = Objects.toString(call(property, "getValue"), "");
+            size += value.length();
+            if (size > SvnOutputLimiter.MAX_RAW_BYTES) throw new SvnToolException("SVN properties exceed the input limit");
+            result.put(string(property, "getName"), value);
+        }
+        return result;
+    }
+
+    private static InfoEntry info(Object row, File file) throws Exception {
+        Path root = file.toPath().toAbsolutePath();
+        if (!Files.isDirectory(root)) root = root.getParent();
+        while (root != null && !Files.isDirectory(root.resolve(".svn"))) root = root.getParent();
+        return new InfoEntry(file.toString(), string(row, "getUrlString"), string(row, "getRepository"), string(row, "getUuid"),
+                number(call(row, "getRevision")), string(row, "getNodeKind"), revision(call(row, "getLastChangedRevision")),
+                string(row, "getLastCommitAuthor"), date(call(row, "getLastChangedDate")), root == null ? null : root.toString());
+    }
+    private static boolean atDepth(Path base, Path target, String depth, boolean directory) {
+        base = base.toAbsolutePath().normalize(); target = target.toAbsolutePath().normalize();
+        if (!target.startsWith(base)) return false;
+        if (target.equals(base)) return true;
+        int distance = base.relativize(target).getNameCount();
+        return depth.equals("infinity") || distance == 1 && (depth.equals("immediates") || depth.equals("files") && !directory);
+    }
+    private static String status(String value) { return value.equals("non-svn") ? "unversioned" : value; }
+    private static Long revision(Object revision) throws Exception { return revision == null ? null : number(revision); }
+    private static long number(Object revision) throws Exception { return ((Number) call(revision, "getNumber")).longValue(); }
+    private static Instant date(Object value) { return value == null ? null : ((Date) value).toInstant(); }
+    private static String string(Object row, String getter) throws Exception { Object value = call(row, getter); return value == null ? null : value.toString(); }
+    private static Object[] array(Object value) { return value == null ? new Object[0] : (Object[]) value; }
+    private static String diagnostic(Throwable error) {
+        while (error instanceof InvocationTargetException && error.getCause() != null) error = error.getCause();
+        return error instanceof SvnToolException ? error.getMessage()
+                : "Subclipse/JavaHL could not initialize. Check Preferences > Team > SVN and Eclipse Error Log.";
+    }
+    /** Resolve public API methods instead of opening implementation classes or private fields. */
+    static Object call(Object target, String name, Object... arguments) throws Exception {
+        Set<Class<?>> types = new LinkedHashSet<>(); publicTypes(target.getClass(), types);
+        for (Class<?> type : types) for (Method method : type.getMethods()) {
+            if (!method.getName().equals(name) || method.getParameterCount() != arguments.length) continue;
+            Class<?>[] parameters = method.getParameterTypes(); boolean matches = true;
+            for (int i = 0; i < arguments.length; i++) {
+                Class<?> parameter = parameters[i];
+                if (parameter == boolean.class) parameter = Boolean.class;
+                if (parameter == int.class) parameter = Integer.class;
+                if (parameter == long.class) parameter = Long.class;
+                if (arguments[i] == null ? parameters[i].isPrimitive() : !parameter.isInstance(arguments[i])) { matches = false; break; }
+            }
+            if (matches) return method.invoke(target, arguments);
+        }
+        throw new NoSuchMethodException(name);
+    }
+    private static void publicTypes(Class<?> type, Set<Class<?>> types) {
+        if (type == null) return;
+        for (Class<?> api : type.getInterfaces()) { if (Modifier.isPublic(api.getModifiers())) types.add(api); publicTypes(api, types); }
+        if (Modifier.isPublic(type.getModifiers())) types.add(type);
+        publicTypes(type.getSuperclass(), types);
+    }
+    private static final class Client implements AutoCloseable {
+        final Object manager, adapter;
+        Client(Object manager, Object adapter) { this.manager = manager; this.adapter = adapter; }
+        Object url(String value) throws Exception { return adapter.getClass().getClassLoader().loadClass(API + "SVNUrl").getConstructor(String.class).newInstance(value); }
+        int infinityDepth() throws Exception { return adapter.getClass().getClassLoader().loadClass(API + "utils.Depth").getField("infinity").getInt(null); }
+        Object rev(String value, String fallback) throws Exception {
+            value = value == null ? fallback : value;
+            ClassLoader loader = adapter.getClass().getClassLoader();
+            Class<?> revision = loader.loadClass(API + "SVNRevision");
+            if (value.matches("[0-9]+")) return loader.loadClass(API + "SVNRevision$Number").getConstructor(long.class).newInstance(Long.parseLong(value));
+            if (value.startsWith("{")) return loader.loadClass(API + "SVNRevision$DateSpec").getConstructor(Date.class)
+                    .newInstance(Date.from(java.time.LocalDate.parse(value.substring(1, value.length() - 1)).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()));
+            return revision.getField(value.equals("PREV") ? "PREVIOUS" : value).get(null);
+        }
+        Object remoteRev(String value, String fallback, Object info) throws Exception {
+            value = value == null ? fallback : value;
+            return switch (value) {
+                case "BASE", "WORKING" -> call(info, "getRevision");
+                case "COMMITTED" -> call(info, "getLastChangedRevision");
+                case "PREV" -> rev(Long.toString(number(call(info, "getLastChangedRevision")) - 1), "BASE");
+                default -> rev(value, fallback);
+            };
+        }
+        @Override public void close() throws Exception { call(manager, "returnSVNClient", adapter); }
+    }
+}

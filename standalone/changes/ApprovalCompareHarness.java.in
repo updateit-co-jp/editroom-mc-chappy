@@ -1,0 +1,91 @@
+package jp.updateit.editroom.mcchappy.ui;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+
+final class ApprovalCompareHarness {
+    private static final CountDownLatch READ_STARTED = new CountDownLatch(1);
+    private static final CountDownLatch RELEASE_READ = new CountDownLatch(1);
+    private static final LinkedBlockingQueue<Runnable> UI = new LinkedBlockingQueue<>();
+    private static volatile CodexCompareEditorInput shown;
+    private static volatile Thread readingThread;
+    private static volatile Thread displayingThread;
+
+    private record Change(String path, String kind, String diff) {
+        boolean moved() { return false; }
+        String moveSource() { throw new AssertionError("not a move"); }
+    }
+    private record CodexCompareEditorInput(String path, String original, String proposed) { }
+    private static final class Shell {
+        private volatile boolean disposed;
+        boolean isDisposed() { return disposed; }
+        Object getDisplay() { return this; }
+    }
+    private static final class SwtUiScheduler {
+        private final BooleanSupplier owner;
+        SwtUiScheduler(Object display, BooleanSupplier owner) { this.owner = owner; }
+        void async(Runnable task, Runnable rejected) {
+            UI.add(() -> { if (owner.getAsBoolean()) task.run(); });
+        }
+    }
+    private static final class CompareUI {
+        static void openCompareEditor(CodexCompareEditorInput input) {
+            showing();
+            shown = input;
+        }
+    }
+    private static final class MessageDialog {
+        static void openError(Shell shell, String title, String message) { throw new AssertionError(message); }
+    }
+    private static final class UnifiedDiffApplier {
+        static String apply(String original, String diff) { return original + diff; }
+    }
+    private static void showing() { displayingThread = Thread.currentThread(); }
+    private static Path resolve(String file, Path cwd) { return cwd.resolve(file); }
+    private static String readText(Path file) throws IOException {
+        readingThread = Thread.currentThread();
+        READ_STARTED.countDown();
+        try { RELEASE_READ.await(); }
+        catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new IOException(error); }
+        return "before";
+    }
+    private static String safeMessage(Throwable error) { return error.getMessage(); }
+
+    // __APPROVAL_COMPARE_METHODS__
+
+    public static void main(String[] args) throws Exception {
+        boolean closeBeforeReady = args.length > 0;
+        var shell = new Shell();
+        var returned = new CountDownLatch(1);
+        Thread click = Thread.ofPlatform().start(() -> {
+            openCompare(new Change("note.txt", "update", " after"), Path.of("."), shell);
+            returned.countDown();
+        });
+        try {
+            require(READ_STARTED.await(3, TimeUnit.SECONDS), "comparison did not start");
+            require(returned.await(2, TimeUnit.SECONDS), "the UI callback waited for file I/O");
+            require(readingThread != click && shown == null, "read must be off the UI callback");
+            if (closeBeforeReady) shell.disposed = true;
+        } finally {
+            RELEASE_READ.countDown();
+            click.join();
+        }
+        Runnable update = UI.poll(3, TimeUnit.SECONDS);
+        require(update != null, "no UI completion callback");
+        update.run();
+        if (closeBeforeReady) require(shown == null, "a closed dialog must not open a compare view");
+        else require(shown != null && shown.original().equals("before") && shown.proposed().equals("before after")
+                && displayingThread == Thread.currentThread(), "compare editor gets correct data on UI completion");
+        System.out.println("APPROVAL COMPARE UI HANDOFF TEST PASSED");
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}

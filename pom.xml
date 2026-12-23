@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>jp.updateit.editroom.mcchappy</groupId>
+  <artifactId>codex-eclipse-parent</artifactId>
+  <version>1.0.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+
+  <name>EDITROOM-mc-chappy Parent</name>
+  <licenses>
+    <license>
+      <name>MIT License (original project code)</name>
+      <url>https://spdx.org/licenses/MIT.html</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <properties>
+    <tycho.version>5.0.3</tycho.version>
+    <maven.minimum.version>3.9.11</maven.minimum.version>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    <maven.compiler.release>21</maven.compiler.release>
+  </properties>
+
+  <modules>
+    <module>releng/jp.updateit.editroom.mcchappy.target</module>
+    <module>plugins/jp.updateit.editroom.mcchappy.core</module>
+    <module>plugins/jp.updateit.editroom.mcchappy.ui</module>
+    <module>plugins/jp.updateit.editroom.mcchappy.tools.eclipse</module>
+    <module>plugins/jp.updateit.editroom.mcchappy.svn.cli</module>
+    <module>plugins/jp.updateit.editroom.mcchappy.fonts</module>
+    <module>features/jp.updateit.editroom.mcchappy.feature</module>
+    <module>features/jp.updateit.editroom.mcchappy.fonts.feature</module>
+    <module>releng/jp.updateit.editroom.mcchappy.repository</module>
+  </modules>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-resources-plugin</artifactId>
+          <version>3.3.1</version>
+          <executions>
+            <execution>
+              <id>bundle-license-notices</id>
+              <phase>prepare-package</phase>
+              <goals><goal>copy-resources</goal></goals>
+              <configuration>
+                <!-- p2 installs the bundles, not the outer update-site ZIP. -->
+                <outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
+                <resources>
+                  <resource>
+                    <directory>${maven.multiModuleProjectDirectory}</directory>
+                    <filtering>false</filtering>
+                    <includes>
+                      <include>LICENSE</include>
+                      <include>NOTICE</include>
+                      <include>THIRD_PARTY_NOTICES.md</include>
+                      <include>THIRD_PARTY_NOTICES_ja.md</include>
+                      <include>LICENSES/Apache-2.0.txt</include>
+                    </includes>
+                  </resource>
+                </resources>
+              </configuration>
+            </execution>
+          </executions>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+    <plugins>
+      <!-- Tycho 5 requires a recent Maven runtime. Use the checked-in ./mvnw
+           wrapper, which pins Maven 3.9.11. Maven 3.9.9 is known to fail while
+           creating TargetPlatformWorkspaceReader before normal goals run. -->
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-maven-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <extensions>true</extensions>
+      </plugin>
+
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>target-platform-configuration</artifactId>
+        <version>${tycho.version}</version>
+        <configuration>
+          <!-- Resolve the target from an absolute reactor-root path. This is
+               independent of the current module's basedir and works from CLI,
+               CI, and IDE-triggered Maven builds. -->
+          <target>
+            <file>${maven.multiModuleProjectDirectory}/releng/jp.updateit.editroom.mcchappy.target/jp.updateit.editroom.mcchappy.target.target</file>
+          </target>
+          <environments>
+            <environment>
+              <os>win32</os>
+              <ws>win32</ws>
+              <arch>x86_64</arch>
+            </environment>
+            <environment>
+              <os>linux</os>
+              <ws>gtk</ws>
+              <arch>x86_64</arch>
+            </environment>
+            <environment>
+              <os>macosx</os>
+              <ws>cocoa</ws>
+              <arch>x86_64</arch>
+            </environment>
+            <environment>
+              <os>macosx</os>
+              <ws>cocoa</ws>
+              <arch>aarch64</arch>
+            </environment>
+          </environments>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

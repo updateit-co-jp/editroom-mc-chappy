@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feature id="jp.updateit.editroom.mcchappy.fonts.feature"
+         label="UDEV Gothic NF (optional Codex conversation font)"
+         version="1.0.0.qualifier"
+         provider-name="update it, Inc.">
+   <description>Includes the Codex Transcript Mono adaptation of UDEV Gothic NF for use in the Codex conversation WebView.</description>
+   <license url="https://openfontlicense.org/open-font-license-official-text/">
+The Codex Transcript Mono fonts are licensed under the SIL Open Font License 1.1. The font bundle's fonts/NOTICES.txt contains the full license, copyright notices and icon credits.
+   </license>
+   <plugin id="jp.updateit.editroom.mcchappy.fonts" version="0.0.0" unpack="false"/>
+</feature>

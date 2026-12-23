@@ -1,0 +1,12 @@
+# Normalize text in the Git index; enforce platform-specific checkout endings.
+* text=auto
+*.woff2 binary
+
+# CMD.EXE scripts must be checked out with CRLF on all platforms.
+/mvnw.cmd text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# POSIX launchers must remain LF, including the extensionless Maven wrapper.
+*.sh text eol=lf
+mvnw text eol=lf

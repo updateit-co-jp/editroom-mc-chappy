@@ -1,0 +1,19 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: EDITROOM-mc-chappy Optional IDE Tools
+Bundle-SymbolicName: jp.updateit.editroom.mcchappy.tools.eclipse
+Bundle-Version: 1.0.0.qualifier
+Bundle-Activator: jp.updateit.editroom.mcchappy.tools.eclipse.ToolsPlugin
+Bundle-Vendor: update it, Inc.
+Require-Bundle: org.eclipse.core.runtime,
+ org.eclipse.core.resources,
+ org.eclipse.jface.text,
+ org.eclipse.text,
+ org.eclipse.ui,
+ org.eclipse.ui.ide,
+ org.eclipse.swt,
+ org.eclipse.jdt.core;resolution:=optional,
+ org.eclipse.jdt.core.manipulation;resolution:=optional,
+ jp.updateit.editroom.mcchappy.core
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Automatic-Module-Name: jp.updateit.editroom.mcchappy.tools.eclipse

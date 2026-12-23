@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>jp.updateit.editroom.mcchappy</groupId>
+    <artifactId>codex-eclipse-parent</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>jp.updateit.editroom.mcchappy.repository</artifactId>
+  <packaging>eclipse-repository</packaging>
+  <name>EDITROOM-mc-chappy p2 Repository</name>
+
+  <properties>
+    <codex.release.version>1.0.0</codex.release.version>
+    <codex.p2.archive.name>editroom-mc-chappy-update-site-${codex.release.version}</codex.p2.archive.name>
+    <codex.dropins.archive.name>editroom-mc-chappy-dropins-${codex.release.version}</codex.dropins.archive.name>
+    <codex.zero.network.archive.name>editroom-mc-chappy-zero-network-installer-${codex.release.version}</codex.zero.network.archive.name>
+    <codex.dist.dir>${maven.multiModuleProjectDirectory}/dist</codex.dist.dir>
+  </properties>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-p2-repository-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <configuration>
+          <repositoryName>EDITROOM-mc-chappy ${codex.release.version}</repositoryName>
+          <compress>true</compress>
+          <xzCompress>true</xzCompress>
+          <keepNonXzIndexFiles>true</keepNonXzIndexFiles>
+          <!-- Deliberately thin. The running Eclipse/RCP installation supplies
+               its own platform bundles. Shipping 2025-06 platform bundles into
+               a 2025-12 host causes needless provisioning and version churn. -->
+          <includeAllDependencies>false</includeAllDependencies>
+          <includeAllSources>false</includeAllSources>
+          <filterProvided>true</filterProvided>
+          <addIUTargetRepositoryReferences>false</addIUTargetRepositoryReferences>
+          <addPomRepositoryReferences>false</addPomRepositoryReferences>
+          <finalName>${codex.p2.archive.name}</finalName>
+        </configuration>
+        <executions>
+          <execution>
+            <id>archive-p2-repository</id>
+            <phase>package</phase>
+            <goals>
+              <goal>archive-repository</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>validate-and-publish-install-artifacts</id>
+            <phase>verify</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <target name="validate-and-publish-install-artifacts">
+                <property name="repo.dir" value="${project.build.directory}/repository"/>
+                <property name="archive.file" value="${project.build.directory}/${codex.p2.archive.name}.zip"/>
+                <property name="validation.dir" value="${project.build.directory}/archive-validation"/>
+                <property name="dropins.dir" value="${project.build.directory}/dropins-layout"/>
+                <property name="zero.network.stage" value="${project.build.directory}/zero-network-installer"/>
+                <property name="zero.network.root" value="${zero.network.stage}/${codex.zero.network.archive.name}"/>
+
+                <available file="${repo.dir}/features" type="dir" property="repo.features.present"/>
+                <available file="${repo.dir}/plugins" type="dir" property="repo.plugins.present"/>
+                <available file="${archive.file}" type="file" property="repo.archive.present"/>
+                <fail unless="repo.features.present" message="p2 features directory is missing"/>
+                <fail unless="repo.plugins.present" message="p2 plugins directory is missing"/>
+                <fail unless="repo.archive.present" message="Tycho p2 archive is missing"/>
+
+                <delete dir="${validation.dir}"/>
+                <mkdir dir="${validation.dir}"/>
+                <unzip src="${archive.file}" dest="${validation.dir}"/>
+
+                <condition property="archive.content.present">
+                  <or>
+                    <available file="${validation.dir}/content.jar"/>
+                    <available file="${validation.dir}/content.xml"/>
+                    <available file="${validation.dir}/content.xml.xz"/>
+                  </or>
+                </condition>
+                <condition property="archive.artifacts.present">
+                  <or>
+                    <available file="${validation.dir}/artifacts.jar"/>
+                    <available file="${validation.dir}/artifacts.xml"/>
+                    <available file="${validation.dir}/artifacts.xml.xz"/>
+                  </or>
+                </condition>
+                <fail unless="archive.content.present" message="p2 content metadata is missing from ZIP root"/>
+                <fail unless="archive.artifacts.present" message="p2 artifact metadata is missing from ZIP root"/>
+
+                <resourcecount property="feature.count">
+                  <fileset dir="${validation.dir}/features" includes="jp.updateit.editroom.mcchappy.feature_*.jar"/>
+                </resourcecount>
+                <resourcecount property="font.feature.count">
+                  <fileset dir="${validation.dir}/features" includes="jp.updateit.editroom.mcchappy.fonts.feature_*.jar"/>
+                </resourcecount>
+                <resourcecount property="font.bundle.count">
+                  <fileset dir="${validation.dir}/plugins" includes="jp.updateit.editroom.mcchappy.fonts_*.jar"/>
+                </resourcecount>
+                <resourcecount property="core.count">
+                  <fileset dir="${validation.dir}/plugins" includes="jp.updateit.editroom.mcchappy.core_*.jar"/>
+                </resourcecount>
+                <resourcecount property="ui.count">
+                  <fileset dir="${validation.dir}/plugins" includes="jp.updateit.editroom.mcchappy.ui_*.jar"/>
+                </resourcecount>
+                <resourcecount property="tools.count">
+                  <fileset dir="${validation.dir}/plugins" includes="jp.updateit.editroom.mcchappy.tools.eclipse_*.jar"/>
+                </resourcecount>
+                <resourcecount property="svn.cli.count">
+                  <fileset dir="${validation.dir}/plugins" includes="jp.updateit.editroom.mcchappy.svn.cli_*.jar"/>
+                </resourcecount>
+                <resourcecount property="foreign.bundle.count">
+                  <fileset dir="${validation.dir}/plugins" includes="*.jar"
+                           excludes="jp.updateit.editroom.mcchappy.core_*.jar,jp.updateit.editroom.mcchappy.ui_*.jar,jp.updateit.editroom.mcchappy.tools.eclipse_*.jar,jp.updateit.editroom.mcchappy.svn.cli_*.jar,jp.updateit.editroom.mcchappy.fonts_*.jar"/>
+                </resourcecount>
+                <condition property="own.artifacts.valid">
+                  <and>
+                    <equals arg1="${feature.count}" arg2="1"/>
+                    <equals arg1="${font.feature.count}" arg2="1"/>
+                    <equals arg1="${font.bundle.count}" arg2="1"/>
+                    <equals arg1="${core.count}" arg2="1"/>
+                    <equals arg1="${ui.count}" arg2="1"/>
+                    <equals arg1="${tools.count}" arg2="1"/>
+                    <equals arg1="${svn.cli.count}" arg2="1"/>
+                    <equals arg1="${foreign.bundle.count}" arg2="0"/>
+                  </and>
+                </condition>
+                <fail unless="own.artifacts.valid"
+                      message="Install repository must contain exactly the Codex and font features and five Codex bundles, with no Eclipse platform bundles"/>
+
+                <delete dir="${codex.dist.dir}"/>
+                <mkdir dir="${codex.dist.dir}"/>
+                <copy todir="${codex.dist.dir}/repository" overwrite="true">
+                  <fileset dir="${repo.dir}"/>
+                </copy>
+                <!-- Keep license/notice bytes identical in every distribution.
+                     Add them outside the Tycho-generated JARs so p2 hashes stay valid. -->
+                <fileset id="release.legal.files" dir="${maven.multiModuleProjectDirectory}"
+                         includes="LICENSE,NOTICE,THIRD_PARTY_NOTICES.md,THIRD_PARTY_NOTICES_ja.md,LICENSES/Apache-2.0.txt"/>
+                <copy todir="${codex.dist.dir}/repository" overwrite="true">
+                  <fileset refid="release.legal.files"/>
+                </copy>
+                <zip destfile="${codex.dist.dir}/${codex.p2.archive.name}.zip" duplicate="fail">
+                  <zipfileset src="${archive.file}"/>
+                  <fileset refid="release.legal.files"/>
+                </zip>
+
+                <!-- Alternative zero-UI-install path. Extract this ZIP into the
+                     running Eclipse installation's dropins directory. -->
+                <delete dir="${dropins.dir}"/>
+                <mkdir dir="${dropins.dir}/mc-chappy/eclipse/features"/>
+                <mkdir dir="${dropins.dir}/mc-chappy/eclipse/plugins"/>
+                <copy todir="${dropins.dir}/mc-chappy/eclipse/features">
+                  <fileset dir="${repo.dir}/features" includes="jp.updateit.editroom.mcchappy.feature_*.jar,jp.updateit.editroom.mcchappy.fonts.feature_*.jar"/>
+                </copy>
+                <copy todir="${dropins.dir}/mc-chappy/eclipse/plugins">
+                  <fileset dir="${repo.dir}/plugins" includes="jp.updateit.editroom.mcchappy.*_*.jar"/>
+                </copy>
+                <copy todir="${dropins.dir}/mc-chappy">
+                  <fileset refid="release.legal.files"/>
+                </copy>
+                <zip destfile="${codex.dist.dir}/${codex.dropins.archive.name}.zip"
+                     basedir="${dropins.dir}"/>
+
+                <!-- Primary zero-network installer. It never invokes p2 and
+                     only copies the Codex dropins payload into the selected
+                     Eclipse installation. -->
+                <delete dir="${zero.network.stage}"/>
+                <mkdir dir="${zero.network.root}/payload"/>
+                <copy todir="${zero.network.root}/payload/mc-chappy">
+                  <fileset dir="${dropins.dir}/mc-chappy"/>
+                </copy>
+                <copy todir="${zero.network.root}">
+                  <fileset dir="${maven.multiModuleProjectDirectory}/installer"/>
+                </copy>
+                <copy todir="${zero.network.root}">
+                  <fileset refid="release.legal.files"/>
+                </copy>
+                <chmod dir="${zero.network.root}" includes="*.sh,*.command" perm="755"/>
+                <zip destfile="${codex.dist.dir}/${codex.zero.network.archive.name}.zip">
+                  <zipfileset dir="${zero.network.root}"
+                              prefix="${codex.zero.network.archive.name}"
+                              includes="*.sh,*.command" filemode="755"/>
+                  <zipfileset dir="${zero.network.root}"
+                              prefix="${codex.zero.network.archive.name}"
+                              excludes="*.sh,*.command" filemode="644"/>
+                </zip>
+
+                <checksum file="${codex.dist.dir}/${codex.p2.archive.name}.zip"
+                          algorithm="SHA-256" fileext=".sha256"/>
+                <checksum file="${codex.dist.dir}/${codex.dropins.archive.name}.zip"
+                          algorithm="SHA-256" fileext=".sha256"/>
+                <checksum file="${codex.dist.dir}/${codex.zero.network.archive.name}.zip"
+                          algorithm="SHA-256" fileext=".sha256"/>
+                <echo message="Thin p2 archive: ${codex.dist.dir}/${codex.p2.archive.name}.zip"/>
+                <echo message="Dropins archive: ${codex.dist.dir}/${codex.dropins.archive.name}.zip"/>
+                <echo message="Zero-network installer: ${codex.dist.dir}/${codex.zero.network.archive.name}.zip"/>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

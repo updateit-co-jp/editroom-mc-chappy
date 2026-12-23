@@ -1,0 +1,72 @@
+package jp.updateit.editroom.mcchappy.ui;
+
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+final class HistoryReloadHarness {
+    private boolean loading, closed;
+    private boolean complete = true;
+    private final AtomicBoolean cancelled = new AtomicBoolean();
+    private ThreadHistoryArchive archive = new ThreadHistoryArchive();
+    private final String threadId = "test";
+    private String status = "";
+    private final AtomicInteger searchGeneration = new AtomicInteger(5);
+    private List<String> hits = List.of("old match");
+    private final Widget hitTable = new Widget("old row");
+    private final Widget searchStatus = new Widget("old count");
+    private final Widget search = new Widget("query");
+    private final Widget body = new Widget("old text");
+    private String shownTurn = "turn";
+    private int shownPageCount = 2;
+    private int pageIndex = 1;
+    private long renderGeneration = 9;
+    private List<String> shownItems = List.of("old item");
+    private int displayedPages = 2;
+    private Object activityPages = new Object();
+    private boolean staleActivity = true;
+    private void refreshActivity() { staleActivity = activityPages != null; }
+
+    private static final class ThreadHistoryArchive { }
+    private static final class Widget {
+        private String text;
+        Widget(String text) { this.text = text; }
+        void setText(String text) { this.text = text; }
+        void removeAll() { text = ""; }
+    }
+    private static final class UiMessages {
+        static String text(String key, Object... args) { return key; }
+    }
+    private static void closeArchive(ThreadHistoryArchive archive) { }
+    private void setMessage(String text) { }
+    private void updateButtons() { }
+    private void updatePageControls(int pages) { displayedPages = pages; }
+    private void refreshItems(ThreadHistoryArchive source, Object summary, boolean preserve) {
+        if (source != null || summary != null || preserve) throw new AssertionError("old item selection");
+        shownItems = List.of();
+    }
+
+    // __RELOAD_METHODS__
+
+    public static void main(String[] args) {
+        var h = new HistoryReloadHarness();
+        h.load();
+        require(h.searchGeneration.get() > 5 && h.renderGeneration > 9,
+                "A previous asynchronous search or page must not update the reloaded dialog");
+        require(h.hits.isEmpty() && h.hitTable.text.isEmpty() && h.searchStatus.text.isEmpty(),
+                "Old search results must not be selectable against the new archive");
+        require(!h.staleActivity, "A reload must invalidate the old activity cursor");
+        require(h.search.text.equals("query"), "Reload must not erase the search text");
+        require(h.shownTurn.equals("turn") && h.shownPageCount == 0 && h.pageIndex == 0
+                && h.displayedPages == 0 && h.shownItems.isEmpty()
+                && !h.body.text.equals("old text"), "Old page and item state must not survive a reload");
+        h.clearSearch();
+        require(h.search.text.isEmpty(), "Explicitly clearing a search should still erase the search text");
+        System.out.println("HISTORY RELOAD INVALIDATION TEST PASSED");
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}

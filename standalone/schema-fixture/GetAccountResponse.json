@@ -1,0 +1,16 @@
+{
+  "title": "GetAccountResponse",
+  "type": "object",
+  "properties": {
+    "account": {"anyOf": [{"$ref": "#/definitions/Account"}, {"type": "null"}]},
+    "requiresOpenaiAuth": {"type": "boolean"}
+  },
+  "definitions": {
+    "Account": {
+      "oneOf": [
+        {"type": "object", "properties": {"type": {"const": "apiKey"}}},
+        {"type": "object", "properties": {"type": {"const": "chatgpt"}, "email": {"type": "string"}, "planType": {"type": "string"}}}
+      ]
+    }
+  }
+}

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+  <extension point="org.eclipse.ui.views">
+    <category id="jp.updateit.editroom.mcchappy.category" name="MC-Chappy"/>
+    <view
+        id="jp.updateit.editroom.mcchappy.ui.views.mcchappy"
+        name="MC-Chappy"
+        category="jp.updateit.editroom.mcchappy.category"
+        class="jp.updateit.editroom.mcchappy.ui.CodexView"
+        icon="icons/codex-view.svg"
+        restorable="true"/>
+  </extension>
+  <extension point="org.eclipse.ui.preferencePages">
+    <page
+        id="jp.updateit.editroom.mcchappy.ui.preferences"
+        name="MC-Chappy"
+        class="jp.updateit.editroom.mcchappy.ui.CodexPreferencePage"/>
+  </extension>
+  <extension point="org.eclipse.core.runtime.preferences">
+    <initializer class="jp.updateit.editroom.mcchappy.ui.CodexPreferenceInitializer"/>
+  </extension>
+  <extension point="org.eclipse.ui.startup">
+    <startup class="jp.updateit.editroom.mcchappy.ui.CodexStartup"/>
+  </extension>
+</plugin>

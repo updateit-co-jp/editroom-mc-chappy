@@ -268,7 +268,7 @@ public final class SubclipseBackend implements SvnBackend {
             if (!path.equals(basePath)) {
                 String rest = path.substring((basePath.endsWith("/") ? basePath.length() - 1 : basePath.length()) + 1);
                 if (depth.equals("empty") || !depth.equals("infinity") && rest.contains("/")) continue;
-                if (depth.equals("files") && nodeKind(call(c.adapter, "getInfo", c.url(url), rev, peg)).equals("dir")) continue;
+                if (depth.equals("files") && nodeKind(call(c.adapter, "getInfo", c.url(url), rev, rev)).equals("dir")) continue;
             }
             out.add(new PropEntry(url, name, r.withValues() || r.operation() == SvnOperation.PROPGET ? string(property, "getValue") : null));
         }
@@ -282,18 +282,25 @@ public final class SubclipseBackend implements SvnBackend {
         if (changes.length > 2000) throw new SvnToolException("SVN diff exceeds the entry limit");
         List<SummaryItem> summary = new ArrayList<>(); StringBuilder patch = new StringBuilder();
         boolean fileTarget = nodeKind(call(c.adapter, "getInfo", target, peg, peg)).equals("file");
+        // Child paths in a summary are relative to the target at each operative revision.
+        // Resolving them against the spelling at the peg can silently read an unrelated tree.
+        Map<Object,String> directoryUrls = new HashMap<>();
         for (Object change : changes) {
             context.checkActive(); String kind = string(change, "getDiffKind");
             boolean props = !r.ignoreProperties() && (Boolean) call(change, "propsChanged");
             if (kind.equals("normal") && !props) continue;
-            String url = fileTarget ? target.toString() : SvnRepositoryTarget.child(target.toString(), string(change, "getPath"));
+            String relative = fileTarget ? "" : string(change, "getPath");
+            String url = fileTarget ? target.toString() : SvnRepositoryTarget.child(target.toString(), relative);
             summary.add(new SummaryItem(kind.equals("normal") ? ' ' : Character.toUpperCase(kind.charAt(0)), props, url));
             if (r.summarize()) continue;
-            Object node = c.url(url), side = kind.equals("deleted") ? from : to;
-            Object info = call(c.adapter, "getInfo", node, side, fileTarget ? peg : side);
+            Object oldNode = kind.equals("added") ? null : historicalNode(c, target, from, peg, relative, fileTarget, directoryUrls);
+            Object newNode = kind.equals("deleted") ? null : historicalNode(c, target, to, peg, relative, fileTarget, directoryUrls);
+            boolean deleted = newNode == null;
+            Object side = deleted ? from : to;
+            Object info = call(c.adapter, "getInfo", deleted ? oldNode : newNode, side, fileTarget ? peg : side);
             if (nodeKind(info).equals("file") && !kind.equals("normal")) {
-                byte[] oldBytes = kind.equals("added") ? new byte[0] : repositoryContent(c, node, from, fileTarget ? peg : from);
-                byte[] newBytes = kind.equals("deleted") ? new byte[0] : repositoryContent(c, node, to, fileTarget ? peg : to);
+                byte[] oldBytes = kind.equals("added") ? new byte[0] : repositoryContent(c, oldNode, from, fileTarget ? peg : from);
+                byte[] newBytes = kind.equals("deleted") ? new byte[0] : repositoryContent(c, newNode, to, fileTarget ? peg : to);
                 if (!Arrays.equals(oldBytes, newBytes)) {
                     boolean binary = false;
                     for (byte[] bytes : List.of(oldBytes, newBytes)) for (byte b : bytes) if (b == 0) binary = true;
@@ -302,8 +309,8 @@ public final class SubclipseBackend implements SvnBackend {
                 }
             }
             if (props) {
-                Map<String,String> oldProps = kind.equals("added") ? Map.of() : propertyMap(array(call(c.adapter, "getProperties", node, from, fileTarget ? peg : from, false)));
-                Map<String,String> newProps = kind.equals("deleted") ? Map.of() : propertyMap(array(call(c.adapter, "getProperties", node, to, fileTarget ? peg : to, false)));
+                Map<String,String> oldProps = kind.equals("added") ? Map.of() : propertyMap(array(call(c.adapter, "getProperties", oldNode, from, fileTarget ? peg : from, false)));
+                Map<String,String> newProps = kind.equals("deleted") ? Map.of() : propertyMap(array(call(c.adapter, "getProperties", newNode, to, fileTarget ? peg : to, false)));
                 Set<String> names = new TreeSet<>(oldProps.keySet()); names.addAll(newProps.keySet());
                 for (String name : names) {
                     String oldValue = oldProps.getOrDefault(name, ""), newValue = newProps.getOrDefault(name, "");
@@ -315,6 +322,17 @@ public final class SubclipseBackend implements SvnBackend {
             if (patch.length() > SvnOutputLimiter.MAX_RAW_BYTES) throw new SvnToolException("SVN diff exceeds the input limit");
         }
         return r.summarize() ? new SummaryResult(List.copyOf(summary)) : new DiffResult(patch.toString());
+    }
+    private static Object historicalNode(Client c, Object target, Object revision, Object peg, String relative,
+            boolean fileTarget, Map<Object,String> directoryUrls) throws Exception {
+        if (fileTarget) return target;
+        String root = directoryUrls.get(revision);
+        if (root == null) {
+            root = string(call(c.adapter, "getInfo", target, revision, peg), "getUrlString");
+            if (root == null) throw new SvnToolException("Could not resolve the directory at the requested SVN revision");
+            directoryUrls.put(revision, root);
+        }
+        return relative.isEmpty() || relative.equals(".") ? c.url(root) : c.url(SvnRepositoryTarget.child(root, relative));
     }
     private static byte[] repositoryContent(Client c, Object url, Object revision, Object peg) throws Exception {
         try (InputStream in = (InputStream) call(c.adapter, "getContent", url, revision, peg)) {

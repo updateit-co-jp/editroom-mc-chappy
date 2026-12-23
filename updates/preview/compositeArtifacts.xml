@@ -2,9 +2,9 @@
 <?compositeArtifactRepository version='1.0.0'?>
 <repository name="EDITROOM-mc-chappy 開発版の更新サイト" type="org.eclipse.equinox.internal.p2.artifact.repository.CompositeArtifactRepository" version="1.0.0">
   <properties size="1">
-    <property name="p2.timestamp" value="1798005837814"/>
+    <property name="p2.timestamp" value="1798017753075"/>
   </properties>
   <children size="1">
-    <child location="../v1.0.0-dev003/"/>
+    <child location="../v1.0.0-dev005/"/>
   </children>
 </repository>

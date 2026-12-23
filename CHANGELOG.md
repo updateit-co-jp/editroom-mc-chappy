@@ -2,6 +2,14 @@
 
 版の付け方は [リリースとバージョン](docs/release.md)、版ごとの詳細は [release-notes/](release-notes/) を参照してください。
 
+## 1.0.0-dev002（開発版・1.0.0 の候補版）
+
+- MC-Chappy ビューのアイコンに埋め込まれた名称を「MC-Chappy」に統一
+- 導入手順などの文書を整理
+- 機能と動作は 1.0.0-dev001 から変更なし
+
+詳細: [RELEASE_NOTES_1.0.0-dev002.md](release-notes/RELEASE_NOTES_1.0.0-dev002.md)
+
 ## 1.0.0-dev001（開発版）
 
 - EDITROOM-mc-chappy として公開する最初の開発プレリリース

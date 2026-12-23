@@ -57,16 +57,16 @@ If the wrapper fails before Maven starts, inspect the explicit ERROR message.
 
 ## 生成物
 
-`1.0.0-dev001` の部分はリリースの版です。指定方法は [リリースとバージョン](release.md) を参照してください。
+`1.0.0-dev002` の部分はリリースの版です。指定方法は [リリースとバージョン](release.md) を参照してください。
 
 ```text
 releng/jp.updateit.editroom.mcchappy.repository/target/repository/
-dist/editroom-mc-chappy-update-site-1.0.0-dev001.zip
-dist/editroom-mc-chappy-update-site-1.0.0-dev001.zip.sha256
-dist/editroom-mc-chappy-dropins-1.0.0-dev001.zip
-dist/editroom-mc-chappy-dropins-1.0.0-dev001.zip.sha256
-dist/editroom-mc-chappy-zero-network-installer-1.0.0-dev001.zip
-dist/editroom-mc-chappy-zero-network-installer-1.0.0-dev001.zip.sha256
+dist/editroom-mc-chappy-update-site-1.0.0-dev002.zip
+dist/editroom-mc-chappy-update-site-1.0.0-dev002.zip.sha256
+dist/editroom-mc-chappy-dropins-1.0.0-dev002.zip
+dist/editroom-mc-chappy-dropins-1.0.0-dev002.zip.sha256
+dist/editroom-mc-chappy-zero-network-installer-1.0.0-dev002.zip
+dist/editroom-mc-chappy-zero-network-installer-1.0.0-dev002.zip.sha256
 ```
 
 配布対象は次の5 Bundleです。Eclipse Platform/JDT本体は再配布しません。
@@ -118,9 +118,9 @@ HTTPS で公開する場合は、update-site ZIP を展開した内容（また�
 
 ```bash
 python3 tools/validate_p2_archive.py \
-  dist/editroom-mc-chappy-update-site-1.0.0-dev001.zip \
-  dist/editroom-mc-chappy-dropins-1.0.0-dev001.zip \
-  dist/editroom-mc-chappy-zero-network-installer-1.0.0-dev001.zip
+  dist/editroom-mc-chappy-update-site-1.0.0-dev002.zip \
+  dist/editroom-mc-chappy-dropins-1.0.0-dev002.zip \
+  dist/editroom-mc-chappy-zero-network-installer-1.0.0-dev002.zip
 ```
 
 引数は「p2、dropins、ゼロネットワークインストーラー」の順で、バージョンは明示する（`*` で複数の過去版に展開されると引数がずれる）。

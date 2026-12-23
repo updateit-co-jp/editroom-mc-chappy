@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?compositeMetadataRepository version='1.0.0'?>
+<repository name="EDITROOM-mc-chappy 1.0.0-dev002" type="org.eclipse.equinox.internal.p2.metadata.repository.CompositeMetadataRepository" version="1.0.0">
+  <properties size="1">
+    <property name="p2.timestamp" value="1798001828665"/>
+  </properties>
+  <children size="1">
+    <child location="jar:https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0-dev002/editroom-mc-chappy-update-site-1.0.0-dev002.zip!/"/>
+  </children>
+</repository>

@@ -86,4 +86,20 @@ final class SvnCliRuntime {
                     'jp.updateit.editroom.mcchappy.svn.cli.SvnRepositoryReadTestMain', branches['svn'], branches['workingCopy'], branches['repository']], check=True)
     if branch_snapshot() != branch_before:
         raise AssertionError('Repository URL reads changed or switched the V2 working copy/repository')
+    # A separate working copy keeps the original fixture, history and read-only invariants intact.
+    catroot = pathlib.Path(temp) / 'encoding'
+    seed = catroot / 'seed'
+    seed.mkdir(parents=True)
+    sample = 'header\r\n日本ABC\nend'
+    for name, data in {'le.txt': b'\xff\xfe' + sample.encode('utf-16-le'),
+                       'be.txt': b'\xfe\xff' + sample.encode('utf-16-be'),
+                       'utf8.txt': sample.encode(), 'broken.bin': b'\xff\xfeA', 'true.bin': b'\x00\x01\xff'}.items():
+        (seed / name).write_bytes(data)
+    repo = catroot / 'repo'
+    subprocess.run(['svnadmin','create',str(repo)],check=True)
+    subprocess.run([config['svn'],'import','-q',str(seed),repo.as_uri(),'-m','encoding fixtures'],check=True)
+    wc = catroot / 'wc'
+    subprocess.run([config['svn'],'checkout','-q',repo.as_uri(),str(wc)],check=True)
+    subprocess.run(['java','-cp',os.pathsep.join((str(backend_classes),str(classes))),
+                    'jp.updateit.editroom.mcchappy.svn.cli.SvnCliBackendTestMain',config['svn'],str(wc),'cat-encodings'],check=True)
 print('NATIVE TRANSPORT VERIFIED; packaged runtimes, Subclipse and Eclipse UI require separate acceptance.')

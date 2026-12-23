@@ -16,6 +16,18 @@ public final class SvnCliBackendTestMain {
         SvnCliBackend backend = new SvnCliBackend(null);
         var context = new SvnExecutionContext(() -> false, Instant.now().plusSeconds(30),
                 (server, realm) -> { throw new SvnToolException("Unexpected authentication"); }, p -> StandardCharsets.UTF_8);
+        if (args.length > 2 && args[2].equals("cat-encodings")) {
+            for (String name : List.of("le.txt", "be.txt", "utf8.txt", "broken.bin", "true.bin")) {
+                Path path = wc.resolve(name);
+                var request = new SvnResolvedRequest(SvnRequestParser.parse("cat", Map.of("path",path.toString(),
+                        "startLine",2,"maxLines",1)), path, List.of());
+                var result = (SvnResult.TextResult) backend.execute(request,context);
+                require(name.endsWith(".bin") ? result.binary() : !result.binary() && result.text().equals("日本ABC"),
+                        "cat mixed encoding on the real CLI: "+name+" "+result);
+            }
+            System.out.println("REAL SVN CAT: UTF-16LE/BE, UTF-8, malformed and binary inputs passed");
+            return;
+        }
         if (args.length > 2) { checkUncommitted(backend, wc, context); return; }
         for (SvnOperation operation : SvnOperation.values()) {
             if (!operation.readOnly()) continue;

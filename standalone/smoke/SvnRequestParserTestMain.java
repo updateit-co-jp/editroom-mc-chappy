@@ -8,6 +8,26 @@ import java.util.Map;
 public final class SvnRequestParserTestMain {
     private SvnRequestParserTestMain() { }
     public static void main(String[] args) throws Exception {
+        String sample = "先頭\r\n日本ABC\n最後";
+        for (var charset : List.of(java.nio.charset.StandardCharsets.UTF_16LE, java.nio.charset.StandardCharsets.UTF_16BE)) {
+            byte[] data = sample.getBytes(charset), withBom = new byte[data.length+2];
+            boolean le = charset.equals(java.nio.charset.StandardCharsets.UTF_16LE);
+            withBom[0]=(byte)(le?255:254); withBom[1]=(byte)(le?254:255); System.arraycopy(data,0,withBom,2,data.length);
+            if (!SvnCatText.read(withBom,java.nio.charset.StandardCharsets.UTF_8,2,1).equals(new SvnResult.TextResult("日本ABC",false))
+                    || !SvnCatText.read(data,charset,2,1).text().equals("日本ABC")) throw new AssertionError("UTF-16 range or byte order");
+        }
+        for(byte[] invalid:List.of(new byte[]{-1,-2,65},new byte[]{-2,-1,(byte)0xd8,0},new byte[]{0,1,-1}))
+            if(!SvnCatText.read(invalid,java.nio.charset.StandardCharsets.UTF_8,1,3).binary()) throw new AssertionError("Malformed or binary SVN content");
+        if(!SvnCatText.read(sample.getBytes(java.nio.charset.StandardCharsets.UTF_8),java.nio.charset.StandardCharsets.UTF_8,2,1).text().equals("日本ABC"))
+            throw new AssertionError("UTF-8 range");
+
+        // The configured charset may be only a default. Text without NUL bytes must not be hidden as binary.
+        byte[] legacy="// 日本語\nint x=1;\n\u001a".getBytes(java.nio.charset.Charset.forName("windows-31j"));
+        if(!SvnCatText.read(legacy,java.nio.charset.StandardCharsets.UTF_8,2,1).equals(new SvnResult.TextResult("int x=1;",false)))
+            throw new AssertionError("legacy text in a UTF-8 workspace");
+        if(!SvnCatText.read("k=名\nx=1".getBytes(java.nio.charset.StandardCharsets.UTF_8),java.nio.charset.StandardCharsets.ISO_8859_1,2,1).text().equals("x=1"))
+            throw new AssertionError("UTF-8 text with a single-byte default charset");
+
         for (SvnOperation op : SvnOperation.values()) {
             Map<String,Object> input = op == SvnOperation.COMMIT ? Map.of("paths",List.of("project/a.txt"),"message","test")
                     : op == SvnOperation.PROPGET ? Map.of("path","project/a.txt","name","svn:mime-type") : Map.of("path","project/a.txt");

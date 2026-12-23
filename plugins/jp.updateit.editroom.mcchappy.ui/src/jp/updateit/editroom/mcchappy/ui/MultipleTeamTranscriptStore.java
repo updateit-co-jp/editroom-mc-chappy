@@ -40,7 +40,7 @@ final class MultipleTeamTranscriptStore {
             return;
         }
         values.setProperty(key, String.join(SEPARATOR,
-                Long.toString(System.currentTimeMillis()),
+                Long.toString(nextTimestamp()),
                 link.leadThreadId(),
                 link.leadTurnId(),
                 link.childThreadId(),
@@ -49,6 +49,15 @@ final class MultipleTeamTranscriptStore {
                 link.label()));
         prune();
         save();
+    }
+
+    /** Later than every stored link, since links added in one millisecond must keep their order too. */
+    private long nextTimestamp() {
+        long latest = 0L;
+        for (String key : values.stringPropertyNames()) {
+            latest = Math.max(latest, timestamp(values.getProperty(key)));
+        }
+        return Math.max(System.currentTimeMillis(), latest + 1);
     }
 
     /** Links of one lead thread, oldest first. */

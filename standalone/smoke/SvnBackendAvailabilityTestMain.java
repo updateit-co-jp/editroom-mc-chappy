@@ -23,7 +23,7 @@ public final class SvnBackendAvailabilityTestMain {
         runtime.startAction = () -> plugin.start(runtime.getBundleContext());
         Platform.bundles.put("jp.updateit.editroom.mcchappy.svn.cli", runtime);
         var missing = SvnBackendSupport.availability("subclipse");
-        require(!missing.available() && missing.reason().contains("Subclipse is not installed"), "missing Subclipse diagnostic");
+        require(!missing.available() && missing.reason().contains("Neither editroom-subclipse nor Subclipse is installed"), "missing Subclipse diagnostic");
         require(runtime.getBundleContext().services.size() == 2, "both backends must be delivered and registered");
         Platform.bundles.put("org.tigris.subversion.subclipse.core", new Bundle());
         SVNProviderPlugin.client = new Object();
@@ -32,7 +32,9 @@ public final class SvnBackendAvailabilityTestMain {
         require(SvnBackendSupport.availability("subclipse").available(), "installed JavaHL not detected");
         var resolved = new SvnResolvedRequest(SvnRequestParser.parse("log", Map.of("path", "a.txt")), Path.of("a.txt"), List.of());
         var context = context(() -> false);
-        var log = (SvnResult.LogResult) SvnBackendSupport.execute("subclipse", resolved, context);
+        var execution = SvnBackendSupport.executeWithLabel("subclipse", resolved, context);
+        require(execution.label().equals("Subclipse"), "original result label");
+        var log = (SvnResult.LogResult) execution.result();
         require(log.entries().size() == 1 && log.entries().getFirst().revision() == 7, "Subclipse log through actual service selector");
         require(adapter.calls.get() == 1 && adapter.limit == 20 && adapter.start.toString().equals("HEAD"), "log argument mapping");
         require(SVNProviderPlugin.returned.get() == 4, "pooled clients must always be returned");
@@ -103,9 +105,76 @@ public final class SvnBackendAvailabilityTestMain {
             catch (ExecutionException expected) { require(expected.getCause() instanceof SvnToolException, "cancel error type"); }
             require(adapter.cancelled.get() == 1, "native operation not cancelled");
         }
+        checkEditroomSubclipse(resolved, context);
+        checkCommitResultAfterBundleRemoval(runtime, context);
         plugin.stop(runtime.getBundleContext());
         require(runtime.getBundleContext().services.isEmpty(), "services leaked on stop");
         System.out.println("SVN BACKEND DETECTION / SUBCLIPSE READ API MAPPING / CANCELLATION / SERVICE LIFECYCLE TESTS PASSED");
+    }
+    /** editroom-subclipse is used alone and is preferred, but its failure never selects Subclipse silently. */
+    private static void checkEditroomSubclipse(SvnResolvedRequest request, SvnExecutionContext context) throws Exception {
+        String original = "org.tigris.subversion.subclipse.core", editroom = "jp.updateit.subclipse.core";
+        require(SvnBackendSupport.availability("subclipse").reason().startsWith("Subclipse / "), "original Subclipse is named");
+        Bundle originalBundle = Platform.bundles.remove(original);
+        int originalReturned = SVNProviderPlugin.returned.get();
+        Platform.bundles.put(editroom, new Bundle());
+        for (boolean both : new boolean[] {false, true}) {
+            if (both) Platform.bundles.put(original, originalBundle);
+            JhlClientAdapter adapter = new JhlClientAdapter();
+            jp.updateit.subclipse.core.SVNProviderPlugin.client = adapter;
+            int returned = jp.updateit.subclipse.core.SVNProviderPlugin.returned.get();
+            var available = SvnBackendSupport.availability("subclipse");
+            require(available.available() && available.reason().startsWith("editroom-subclipse / "),
+                    "editroom-subclipse not used, both=" + both + ": " + available);
+            var execution = SvnBackendSupport.executeWithLabel("subclipse", request, context);
+            var log = (SvnResult.LogResult) execution.result();
+            require(log.entries().size() == 1 && adapter.calls.get() == 1, "log through editroom-subclipse, both=" + both);
+            require(execution.label().equals("editroom-subclipse"), "result label, both=" + both);
+            var cat = new SvnResolvedRequest(SvnRequestParser.parse("cat", Map.of("path", "a.txt")), null, List.of());
+            try { SvnBackendSupport.execute("subclipse", cat, context); throw new AssertionError("broken request succeeded"); }
+            catch (SvnToolException expected) { require(expected.getMessage().startsWith("editroom-subclipse SVN operation failed"), "operation error names the product"); }
+            require(jp.updateit.subclipse.core.SVNProviderPlugin.returned.get() == returned + 5, "editroom-subclipse clients returned");
+            jp.updateit.subclipse.core.SVNProviderPlugin.client = new Object();
+            var wrongConnector = SvnBackendSupport.availability("subclipse");
+            require(!wrongConnector.available() && wrongConnector.reason().startsWith("editroom-subclipse: Select the JavaHL"),
+                    "rejected connector error must name editroom-subclipse: " + wrongConnector);
+            jp.updateit.subclipse.core.SVNProviderPlugin.client = null;
+            var broken = SvnBackendSupport.availability("subclipse");
+            require(!broken.available() && broken.reason().startsWith("editroom-subclipse could not initialize JavaHL"),
+                    "missing editroom-subclipse connector, both=" + both + ": " + broken);
+        }
+        require(SVNProviderPlugin.returned.get() == originalReturned, "Subclipse was used although editroom-subclipse is installed");
+        Platform.bundles.remove(editroom);
+    }
+    /** A completed write must keep its selected product even after another service lookup would fail. */
+    private static void checkCommitResultAfterBundleRemoval(Bundle runtime, SvnExecutionContext context) throws Exception {
+        String runtimeId = "jp.updateit.editroom.mcchappy.svn.cli", editroom = "jp.updateit.subclipse.core";
+        Platform.bundles.put(editroom, new Bundle());
+        JhlClientAdapter adapter = new JhlClientAdapter();
+        adapter.onCommit = () -> {
+            Platform.bundles.remove(runtimeId);
+            Platform.bundles.remove(editroom);
+        };
+        jp.updateit.subclipse.core.SVNProviderPlugin.client = adapter;
+        try {
+            Path target = Path.of("a.txt");
+            var commit = new SvnResolvedRequest(SvnRequestParser.parse("commit",
+                    Map.of("paths", List.of(target.toString()), "message", "fixture commit")), null, List.of(target));
+            int before = runtime.getBundleContext().gets.get();
+            var execution = SvnBackendSupport.executeWithLabel("subclipse", commit, context);
+            String response = SvnResultFormatter.format(execution.result(), commit, execution.label());
+            require(execution.result() instanceof SvnResult.CommitResult result && result.revision() == 8
+                    && execution.label().equals("editroom-subclipse") && response.contains("editroom-subclipse"),
+                    "successful commit lost its revision or its original backend");
+            require(adapter.commits.get() == 1 && runtime.getBundleContext().gets.get() == before + 1,
+                    "commit or OSGi service lookup was repeated");
+            require(!SvnBackendSupport.availability("subclipse").available(), "a new backend lookup must fail in this fixture");
+        } finally {
+            Platform.bundles.put(runtimeId, runtime);
+            Platform.bundles.remove(editroom);
+            jp.updateit.subclipse.core.SVNProviderPlugin.client = null;
+        }
+        System.out.println("PASS SVN commit result and actual product survive service removal");
     }
     private static SvnExecutionContext context(java.util.function.BooleanSupplier cancelled) {
         return new SvnExecutionContext(cancelled, Instant.now().plusSeconds(10), (server, realm) -> null, p -> StandardCharsets.UTF_8);
@@ -126,7 +195,15 @@ public final class SvnBackendAvailabilityTestMain {
     }
     public static final class Revision { public long getNumber() { return 7; } }
     public static final class JhlClientAdapter {
-        final AtomicInteger calls = new AtomicInteger(), cancelled = new AtomicInteger();
+        final AtomicInteger calls = new AtomicInteger(), cancelled = new AtomicInteger(), commits = new AtomicInteger();
+        Runnable onCommit;
+        public long commit(java.io.File[] files, String message, boolean recurse) {
+            commits.incrementAndGet();
+            require(files.length == 1 && files[0].getName().equals("a.txt") && message.equals("fixture commit") && !recurse,
+                    "commit arguments");
+            if (onCommit != null) onCommit.run();
+            return 8;
+        }
         final CountDownLatch started = new CountDownLatch(1), stopped = new CountDownLatch(1);
         boolean block; Object start; long limit; String lastUrl, lastPeg;
         public LogRow[] getLogMessages(SVNUrl url, Object peg, Object startRevision, Object endRevision, boolean stopOnCopy, boolean verbose, long max) {

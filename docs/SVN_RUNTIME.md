@@ -28,9 +28,9 @@ An XML response for a different operation, or empty working-copy metadata, is re
 
 Open **Preferences > MC-Chappy > SVN**. Selecting a backend starts an availability check in the background. **Check availability** repeats it. The status includes the version and runtime identity, or a reason the backend cannot be used. Changing to an unavailable backend is rejected on Apply/OK. An existing unavailable setting does not block unrelated preference changes.
 
-## Subclipse (JavaHL)
+## editroom-subclipse / Subclipse (JavaHL)
 
-Install [Subclipse](https://subclipse.github.io/) and its JavaHL connector, configure **Preferences > Team > SVN**, then restart Eclipse. Codex borrows and returns the configured Subclipse client and uses its authentication settings. The bridge is delivered in the Codex SVN bundle; a separate Codex Subclipse adapter installation is unnecessary. SVNKit and command-line connectors are excluded. Codex does not change Subclipse's connector selection.
+Install [editroom-subclipse](https://updateit-co-jp.github.io/editroom-subclipse/) or [Subclipse](https://subclipse.github.io/) with its JavaHL connector, configure **Preferences > Team > SVN**, then restart Eclipse. Use one of them per Eclipse: editroom-subclipse does not support being installed next to Subclipse. If both are found, editroom-subclipse is used; when it cannot start, the error is reported and Subclipse is not used instead. **Check availability**, tool results and errors name the product in use. Codex borrows and returns the configured Subclipse client and uses its authentication settings. The bridge is delivered in the Codex SVN bundle; a separate Codex Subclipse adapter installation is unnecessary. SVNKit and command-line connectors are excluded. Codex does not change Subclipse's connector selection.
 
 The bridge supports log, cat, info, status, list, blame, propget, proplist and diff. It generates patches in Java to avoid external diff helpers. URL reads support historical directory patches and recursive historical info/properties; the older local-path historical variants retain their restrictions, so specify `url` for those reads. Binary changes are identified without a binary patch. File patches exceeding 4,000 combined lines require the native backend. There is no automatic backend fallback.
 

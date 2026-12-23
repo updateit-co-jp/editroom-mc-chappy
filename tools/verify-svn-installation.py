@@ -58,6 +58,15 @@ public final class SVNProviderPlugin {
  public Manager getSVNClientManager(){return new Manager();}
  public static final class Manager{public void returnSVNClient(Object adapter){returned.incrementAndGet();}}
 }''',
+    'jp/updateit/subclipse/core/SVNProviderPlugin.java': '''package jp.updateit.subclipse.core;
+public final class SVNProviderPlugin {
+ public static Object client;public static final java.util.concurrent.atomic.AtomicInteger returned=new java.util.concurrent.atomic.AtomicInteger();
+ private static final SVNProviderPlugin INSTANCE=new SVNProviderPlugin();
+ public static SVNProviderPlugin getPlugin(){return INSTANCE;}
+ public Object getSVNClient(){if(client==null)throw new IllegalStateException("JavaHL is required");return client;}
+ public Manager getSVNClientManager(){return new Manager();}
+ public static final class Manager{public void returnSVNClient(Object adapter){returned.incrementAndGet();}}
+}''',
     'org/tigris/subversion/svnclientadapter/SVNRevision.java': '''package org.tigris.subversion.svnclientadapter;
 public class SVNRevision {
  private final String name;private SVNRevision(String value){name=value;}public String toString(){return name;}

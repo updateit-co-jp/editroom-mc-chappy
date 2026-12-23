@@ -100,6 +100,6 @@ public final class SvnCliBackend implements SvnManagedBackend {
                     + ". Check the target path and revision range.");
     }
     private static void requireProtocol(java.net.URI server) throws SvnToolException {
-        if(!List.of("http","https","svn","file").contains(server.getScheme()))throw new SvnToolException("Use the Subclipse backend for this SVN protocol");
+        if(!List.of("http","https","svn","file").contains(server.getScheme()))throw new SvnToolException("Use the editroom-subclipse / Subclipse backend for this SVN protocol");
     }
 }

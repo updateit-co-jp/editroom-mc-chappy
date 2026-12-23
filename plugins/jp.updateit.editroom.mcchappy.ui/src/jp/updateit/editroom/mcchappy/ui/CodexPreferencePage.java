@@ -274,7 +274,7 @@ public final class CodexPreferencePage extends PreferencePage implements IWorkbe
         group.setLayout(new GridLayout(1, false));
         group.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
         svnBackend = new org.eclipse.swt.widgets.Combo(group, SWT.DROP_DOWN | SWT.READ_ONLY);
-        svnBackend.setItems(new String[] {"Subclipse (JavaHL)", "Managed SVN CLI"});
+        svnBackend.setItems(new String[] {"editroom-subclipse / Subclipse (JavaHL)", "Managed SVN CLI"});
         String id = getPreferenceStore().getString(PreferenceConstants.SVN_BACKEND);
         svnBackend.select("cli".equals(id) ? 1 : 0);
         svnBackend.addListener(SWT.Selection, event -> refreshSvnAvailability());
@@ -304,7 +304,7 @@ public final class CodexPreferencePage extends PreferencePage implements IWorkbe
         Button website = new Button(actions, SWT.PUSH);
         UiMessages.bindText(website, "preference.svn.website");
         website.addListener(SWT.Selection, event -> Program.launch(svnBackend.getSelectionIndex() == 0
-                ? "https://subclipse.github.io/" : "https://subversion.apache.org/packages.html"));
+                ? "https://updateit-co-jp.github.io/editroom-subclipse/" : "https://subversion.apache.org/packages.html"));
         svnAllowCommit = new Button(group, SWT.CHECK);
         UiMessages.bindText(svnAllowCommit, "preference.svn.allowCommit");
         svnAllowCommit.setSelection(getPreferenceStore().getBoolean(PreferenceConstants.SVN_ALLOW_COMMIT));

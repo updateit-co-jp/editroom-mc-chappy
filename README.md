@@ -17,7 +17,7 @@
 - **Eclipse 連携**: Working Projects の範囲制御、ワークスペース READ ツール、Java 向け IDE Tool（JDT がある場合）
 - **承認とサンドボックス**: 承認プロンプトの切り替え、ファイルシステムアクセスの制限（[FILESYSTEM_ACCESS_POLICY.md](docs/FILESYSTEM_ACCESS_POLICY.md)）
 - **Codex CLI の管理**: 公式 GitHub Releases から SHA-256 検証付きで取得、または既存の CLI を使用
-- **SVN 連携**: Managed SVN CLI / Subclipse による履歴・差分の読み取り（[SVN_RUNTIME.md](docs/SVN_RUNTIME.md)）
+- **SVN 連携**: Managed SVN CLI / editroom-subclipse / Subclipse による履歴・差分の読み取り（[SVN_RUNTIME.md](docs/SVN_RUNTIME.md)）
 
 ### 履歴から会話を開き直す
 

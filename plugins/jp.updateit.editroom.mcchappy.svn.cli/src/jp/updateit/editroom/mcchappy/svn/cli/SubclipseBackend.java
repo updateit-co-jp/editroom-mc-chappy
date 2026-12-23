@@ -12,32 +12,52 @@ import org.osgi.framework.Bundle;
 import jp.updateit.editroom.mcchappy.core.svn.*;
 import jp.updateit.editroom.mcchappy.core.svn.SvnResult.*;
 
-/** Optional bridge to the installed Subclipse API. No bundled Java SVN implementation. */
+/**
+ * Optional bridge to the installed editroom-subclipse or Subclipse. Both publish the same client API;
+ * only the core bundle and its package differ. No bundled Java SVN implementation.
+ */
 public final class SubclipseBackend implements SvnBackend {
-    private static final String CORE = "org.tigris.subversion.subclipse.core";
+    /** The core bundle ID is also the package of its SVNProviderPlugin. */
+    private record Product(String name, String core) { }
+    /** The first installed product is used. A failure is reported, never hidden by using the other one. */
+    private static final List<Product> PRODUCTS = List.of(
+            new Product("editroom-subclipse", "jp.updateit.subclipse.core"),
+            new Product("Subclipse", "org.tigris.subversion.subclipse.core"));
     private static final String API = "org.tigris.subversion.svnclientadapter.";
     @Override public String id() { return "subclipse"; }
 
     @Override public SvnAvailability availability() {
         try (Client client = connect()) {
-            return new SvnAvailability(true, Platform.getBundle(CORE).getVersion().toString(),
-                    "Subclipse / " + client.adapter.getClass().getSimpleName());
+            return new SvnAvailability(true, client.version, client.product + " / " + client.adapter.getClass().getSimpleName());
         } catch (Exception | LinkageError e) {
             return new SvnAvailability(false, "", diagnostic(e));
         }
     }
 
-    private static Client connect() throws Exception {
-        Bundle bundle = Platform.getBundle(CORE);
-        if (bundle == null) throw new SvnToolException("Subclipse is not installed. Install Subclipse and its JavaHL connector, then restart Eclipse.");
+    private static Client connect() throws SvnToolException {
+        for (Product product : PRODUCTS) {
+            Bundle bundle = Platform.getBundle(product.core());
+            if (bundle == null) continue;
+            try {
+                return connect(product, bundle);
+            } catch (SvnToolException e) {
+                throw e;
+            } catch (Exception | LinkageError e) {
+                throw new SvnToolException(product.name() + " could not initialize JavaHL. Install its JavaHL connector and check Preferences > Team > SVN and Eclipse Error Log.", e);
+            }
+        }
+        throw new SvnToolException("Neither editroom-subclipse nor Subclipse is installed. Install one of them with its JavaHL connector, then restart Eclipse.");
+    }
+
+    private static Client connect(Product product, Bundle bundle) throws Exception {
         bundle.start(Bundle.START_TRANSIENT);
-        Class<?> provider = bundle.loadClass("org.tigris.subversion.subclipse.core.SVNProviderPlugin");
+        Class<?> provider = bundle.loadClass(product.core() + ".SVNProviderPlugin");
         Object plugin = provider.getMethod("getPlugin").invoke(null);
-        if (plugin == null) throw new SvnToolException("Subclipse could not start; see Eclipse Error Log.");
+        if (plugin == null) throw new SvnToolException(product.name() + " could not start; see Eclipse Error Log.");
         Object manager = call(plugin, "getSVNClientManager");
         Object adapter = call(plugin, "getSVNClient");
-        if (adapter == null) throw new SvnToolException("Subclipse has no working SVN connector. Configure JavaHL in Preferences > Team > SVN.");
-        Client client = new Client(manager, adapter);
+        if (adapter == null) throw new SvnToolException(product.name() + " has no working SVN connector. Configure JavaHL in Preferences > Team > SVN.");
+        Client client = new Client(product.name(), bundle.getVersion().toString(), manager, adapter);
         // Explicitly exclude SVNKit and command-line adapters, including inherited implementations.
         boolean javaHL = false;
         for (Class<?> type = adapter.getClass(); type != null; type = type.getSuperclass()) {
@@ -46,14 +66,19 @@ public final class SubclipseBackend implements SvnBackend {
         }
         if (!javaHL) {
             client.close();
-            throw new SvnToolException("Select the JavaHL connector in Preferences > Team > SVN. SVNKit and command-line connectors are not supported.");
+            throw new SvnToolException(product.name() + ": Select the JavaHL connector in Preferences > Team > SVN. SVNKit and command-line connectors are not supported.");
         }
         return client;
     }
 
     @Override public SvnResult execute(SvnResolvedRequest resolved, SvnExecutionContext context) throws SvnToolException {
+        return executeWithLabel(resolved, context).result();
+    }
+
+    @Override public Execution executeWithLabel(SvnResolvedRequest resolved, SvnExecutionContext context) throws SvnToolException {
         context.checkActive();
-        try (Client client = connect()) {
+        Client client = connect();
+        try (client) {
             AtomicBoolean finished = new AtomicBoolean();
             Thread watcher = Thread.ofVirtual().start(() -> {
                 while (!finished.get()) {
@@ -69,7 +94,7 @@ public final class SubclipseBackend implements SvnBackend {
             try {
                 SvnResult result = execute(client, resolved, context);
                 context.checkActive();
-                return result;
+                return new Execution(result, client.product);
             } finally {
                 synchronized (finished) { finished.set(true); }
                 watcher.interrupt();
@@ -79,7 +104,7 @@ public final class SubclipseBackend implements SvnBackend {
         catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new SvnToolException("SVN operation cancelled", e); }
         catch (Exception | LinkageError e) {
             // Native exception messages may contain URLs/credentials. Do not send them to the model.
-            throw new SvnToolException("Subclipse SVN operation failed. Check Preferences > Team > SVN and Eclipse Error Log.", e);
+            throw new SvnToolException(client.product + " SVN operation failed. Check Preferences > Team > SVN and Eclipse Error Log.", e);
         }
     }
 
@@ -139,7 +164,7 @@ public final class SubclipseBackend implements SvnBackend {
             if (remote != null) return repositoryInfo(c, remote, peg, r, context);
             String depth = r.depth() == null ? "empty" : r.depth();
             if (r.revision() != null && !r.revision().equals("WORKING")) {
-                if (!depth.equals("empty")) throw new SvnToolException("Subclipse supports historical info at depth empty; use SVN CLI for recursive historical info.");
+                if (!depth.equals("empty")) throw new SvnToolException(c.product + " supports historical info at depth empty; use SVN CLI for recursive historical info.");
                 Object local = call(c.adapter, "getInfo", file);
                 Object row = call(c.adapter, "getInfo", call(local, "getUrl"), c.remoteRev(r.revision(), "BASE", local), c.remoteRev(null, "BASE", local));
                 return new InfoResult(List.of(info(row, file)));
@@ -166,7 +191,7 @@ public final class SubclipseBackend implements SvnBackend {
             if (remote != null) return repositoryProperties(c, remote, peg, r, context);
             String depth = r.depth() == null ? "empty" : r.depth(); Object[] properties;
             if (r.revision() != null) {
-                if (!depth.equals("empty")) throw new SvnToolException("Subclipse supports historical properties at depth empty; use SVN CLI for recursive historical properties.");
+                if (!depth.equals("empty")) throw new SvnToolException(c.product + " supports historical properties at depth empty; use SVN CLI for recursive historical properties.");
                 Object local = call(c.adapter, "getInfo", file);
                 Object url = call(local, "getUrl");
                 properties = array(call(c.adapter, "getProperties", url, c.remoteRev(r.revision(), "BASE", local), c.remoteRev(null, "BASE", local), false));
@@ -315,7 +340,7 @@ public final class SubclipseBackend implements SvnBackend {
             return new SummaryResult(List.copyOf(out));
         }
         if (string(local, "getNodeKind").equals("dir")) {
-            if (from != null) throw new SvnToolException("Use SVN CLI for historical directory patches; Subclipse supports historical directory summaries.");
+            if (from != null) throw new SvnToolException("Use SVN CLI for historical directory patches; " + c.product + " supports historical directory summaries.");
             StringBuilder patch = new StringBuilder(); int count = 0;
             for (Object row : array(call(c.adapter, "getStatus", file, true, false, false, true, false, null))) {
                 context.checkActive();
@@ -324,12 +349,12 @@ public final class SubclipseBackend implements SvnBackend {
                 if (!Set.of("modified", "added", "deleted", "replaced", "normal").contains(state)) continue;
                 File child = (File) call(row, "getFile");
                 if (!child.toPath().toAbsolutePath().normalize().startsWith(file.toPath().toAbsolutePath().normalize()))
-                    throw new SvnToolException("Subclipse returned a path outside the diff target");
+                    throw new SvnToolException(c.product + " returned a path outside the diff target");
                 Path existing = child.toPath();
                 while (existing != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) existing = existing.getParent();
                 if (existing == null || !existing.toRealPath().startsWith(file.toPath().toRealPath()))
-                    throw new SvnToolException("Subclipse diff target resolves outside the selected directory");
-                if (++count > 2000) throw new SvnToolException("Subclipse diff exceeds the file limit; use SVN CLI");
+                    throw new SvnToolException(c.product + " diff target resolves outside the selected directory");
+                if (++count > 2000) throw new SvnToolException(c.product + " diff exceeds the file limit; use SVN CLI");
                 Object identity = call(c.adapter, "getInfo", child);
                 patch.append(filePatch(c, child, r, context, identity, from, to));
                 if (patch.length() > SvnOutputLimiter.MAX_RAW_BYTES) throw new SvnToolException("SVN diff exceeds the input limit");
@@ -413,7 +438,7 @@ public final class SubclipseBackend implements SvnBackend {
     private static String diagnostic(Throwable error) {
         while (error instanceof InvocationTargetException && error.getCause() != null) error = error.getCause();
         return error instanceof SvnToolException ? error.getMessage()
-                : "Subclipse/JavaHL could not initialize. Check Preferences > Team > SVN and Eclipse Error Log.";
+                : "editroom-subclipse / Subclipse could not initialize JavaHL. Check Preferences > Team > SVN and Eclipse Error Log.";
     }
     /** Resolve public API methods instead of opening implementation classes or private fields. */
     static Object call(Object target, String name, Object... arguments) throws Exception {
@@ -439,8 +464,11 @@ public final class SubclipseBackend implements SvnBackend {
         publicTypes(type.getSuperclass(), types);
     }
     private static final class Client implements AutoCloseable {
+        final String product, version;
         final Object manager, adapter;
-        Client(Object manager, Object adapter) { this.manager = manager; this.adapter = adapter; }
+        Client(String product, String version, Object manager, Object adapter) {
+            this.product = product; this.version = version; this.manager = manager; this.adapter = adapter;
+        }
         Object url(String value) throws Exception { return adapter.getClass().getClassLoader().loadClass(API + "SVNUrl").getConstructor(String.class).newInstance(value); }
         int infinityDepth() throws Exception { return adapter.getClass().getClassLoader().loadClass(API + "utils.Depth").getField("infinity").getInt(null); }
         Object rev(String value, String fallback) throws Exception {

@@ -81,6 +81,15 @@ public final class SvnBackendAvailabilityTestMain {
                 SvnBackendSupport.execute("subclipse", new SvnResolvedRequest(SvnRequestParser.parse("log", Map.of("path", target.toString(), "url", "file:///other-repo")), target, List.of()), context);
                 throw new AssertionError("Subclipse read another repository");
             } catch (SvnToolException expected) { require(expected.getMessage().contains("repository"), "remote root guard diagnostic"); }
+            var history = (SvnResult.DiffResult) run("diff", Map.of("path", target.toString(), "url", "^/moved",
+                    "pegRevision", "4", "revisionFrom", "1", "revisionTo", "2"), target, context);
+            require(history.unifiedDiff().contains("-real-1") && history.unifiedDiff().contains("+real-2")
+                    && history.unifiedDiff().contains("real-prop-2") && !history.unifiedDiff().contains("unrelated"),
+                    "the previous owner of a reused directory URL must never supply content or properties");
+            var oldProperties = (SvnResult.PropListResult) run("proplist", Map.of("path", target.toString(), "url", "^/moved",
+                    "pegRevision","4","revision","2","depth","files","withValues",true), target, context);
+            require(oldProperties.properties().size() == 1 && oldProperties.properties().getFirst().value().equals("real-prop-2"),
+                    "historical child URL must be resolved at its operative revision");
             Path link = workspace.resolve("link.txt");
             boolean linksSupported;
             try { java.nio.file.Files.createSymbolicLink(link, target); linksSupported = true; }
@@ -325,12 +334,25 @@ public final class SvnBackendAvailabilityTestMain {
         }
         public java.io.InputStream getContent(SVNUrl url, Object revision, Object peg) {
             lastUrl = url.toString(); lastPeg = peg.toString();
+            for(String name : List.of("old","moved")) if(lastUrl.endsWith("/"+name+"/a.txt"))
+                return new java.io.ByteArrayInputStream(((name.equals("old")?"real-":"unrelated-")+revision+"\n").getBytes(StandardCharsets.UTF_8));
             if (lastUrl.contains("/source")) return new java.io.ByteArrayInputStream(("content of " + lastUrl + "@" + ((Revision) peg).getNumber() + "\n").getBytes(StandardCharsets.UTF_8));
             return new java.io.ByteArrayInputStream((revision.toString().equals("7") ? "after\n" : "before\n").getBytes(StandardCharsets.UTF_8));
         }
-        public Info getInfo(SVNUrl url, Object revision, Object peg) { return new Info(null, url.toString()); }
+        public Info getInfo(SVNUrl url, Object revision, Object peg) {
+            String path = url.toString();
+            if (path.endsWith("/moved") && peg.toString().equals("4") && !revision.toString().equals("4"))
+                path = path.replace("/moved", "/old");
+            if (path.endsWith("/old/a.txt") && peg.toString().equals("4"))
+                throw new IllegalStateException("The child no longer exists at the supplied peg");
+            return new Info(null, path);
+        }
         public DirectoryEntry[] getList(SVNUrl url, Object revision, Object peg, boolean recurse) { return new DirectoryEntry[] {new DirectoryEntry()}; }
         public Property[] getProperties(SVNUrl url, Object revision, Object peg, boolean recurse) {
+            if (url.toString().endsWith("/moved") && recurse)
+                return new Property[] {new Property(null, "real-prop-"+revision, new SVNUrl("file:///repo/old/a.txt"))};
+            if(url.toString().endsWith("/old/a.txt") || url.toString().endsWith("/moved/a.txt"))
+                return new Property[] {new Property(null, (url.toString().contains("/old/")?"real-prop-":"unrelated-prop-")+revision, url)};
             return new Property[] {new Property(null, revision.toString().equals("7") ? "after" : "before", url)};
         }
         public Annotations annotate(SVNUrl url, Object start, Object end, Object peg, boolean ignoreMimeType, boolean merged) { return new Annotations(); }

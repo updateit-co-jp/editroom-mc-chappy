@@ -140,6 +140,12 @@ public final class NativeWebTranscriptAcceptance implements IApplication {
         System.out.println("PASS native legacy history title Unicode boundary");
         Display display = new Display();
         try {
+            int historyOpens = Integer.getInteger("codex.web.historyOpens", 0);
+            if (historyOpens > 0) {
+                NativeHistoryTabsAcceptance.checkRepeatedOpen(display, historyOpens);
+                System.out.println("PASS native transcript: " + expected);
+                return EXIT_OK;
+            }
             if (Boolean.getBoolean("codex.web.omitFont")) {
                 checkOptionalFontNotInstalled(display);
                 System.out.println("PASS native transcript: " + expected + " (without optional font)");
@@ -155,6 +161,7 @@ public final class NativeWebTranscriptAcceptance implements IApplication {
             var preferences = CodexPlugin.requireDefault().getPreferenceStore();
             check(preferences.getBoolean(PREF), "fresh workspace defaults to WebView enabled");
             NativeEmptyHistoryAcceptance.check(display, expected);
+            NativeHistoryTabsAcceptance.checkTabs(display);
             check(preferences.getBoolean(FONT), "fresh workspace defaults to the bundled font");
             checkAppearanceCache(display);
             checkViewIcon();
@@ -936,7 +943,7 @@ public final class NativeWebTranscriptAcceptance implements IApplication {
             check(((HistoryConversation.Page) current.get(body)).items() == null
                             && field(body, "host").get(body) == null,
                     "opening Changes must not render the Conversation page");
-            var tabs = (org.eclipse.swt.widgets.TabFolder) field(dialog, "tabs").get(dialog);
+            var tabs = (org.eclipse.swt.custom.CTabFolder) field(dialog, "tabs").get(dialog);
             tabs.setSelection(0);
             await(display, () -> body.getLayout() instanceof StackLayout stack && stack.topControl != source,
                     "opening Conversation prepares its first page");
@@ -2579,11 +2586,11 @@ public final class NativeWebTranscriptAcceptance implements IApplication {
             var turns = (org.eclipse.swt.widgets.Table) field(dialog, "turns").get(dialog);
             turns.setSelection(23);
             turns.notifyListeners(SWT.Selection, new Event());
-            var tabs = (org.eclipse.swt.widgets.TabFolder) field(dialog, "tabs").get(dialog);
+            var tabs = (org.eclipse.swt.custom.CTabFolder) field(dialog, "tabs").get(dialog);
             var operations = (StyledText) field(dialog, "activityText").get(dialog);
             checkHistoryReplay(display, expected, dialog, archive, question);
             check(reads.get() == 0, "the conversation tab does not fetch operations");
-            tabs.setSelection((org.eclipse.swt.widgets.TabItem) field(dialog, "activityTab").get(dialog));
+            tabs.setSelection((org.eclipse.swt.custom.CTabItem) field(dialog, "activityTab").get(dialog));
             tabs.notifyListeners(SWT.Selection, new Event());
             await(display, () -> operations.getText().contains("plugin-only update"), "turn 24 from the end");
             String text = operations.getText();

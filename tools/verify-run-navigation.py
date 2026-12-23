@@ -47,13 +47,17 @@ signatures = [
     '    private void ui(Runnable runnable, Runnable unavailable)',
     '    private void runEpochCallback(', '    private void runUiCallback(',
     '    private static void runUnavailable(',
+    '    private static String teamEventText(',
     '    private void cancelScheduledTranscriptFlush(',
     '    private void cancelScheduledActivityFlush(',
     '    private void cancelScheduledStatusFlush(',
 ]
 methods = '\n\n'.join(extract(source, signature) for signature in signatures)
 template = (ROOT / 'standalone/navigation/RunNavigationHarness.java.in').read_text(encoding='utf-8')
-java_source = template.replace('    // __VIEW_METHODS__', methods)
+# The harness stubs onNotification, so run the real team-event case inside that stub.
+team_start = source.index('        case "item/localTeamEvent" ->')
+team_case = source[team_start:source.index('\n        case ', team_start + 1)]
+java_source = template.replace('    // __VIEW_METHODS__', methods).replace('            // __TEAM_EVENT_CASE__', team_case)
 classpath = os.pathsep.join(str(ROOT / path) for path in ('.ui-runtime-build/classes', '.standalone-build/classes'))
 with tempfile.TemporaryDirectory(prefix='codex-navigation-') as tmp:
     root = Path(tmp)

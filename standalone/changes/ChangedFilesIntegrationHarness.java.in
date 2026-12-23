@@ -16,7 +16,7 @@ import jp.updateit.editroom.mcchappy.ui.FileChangeSupport.Review;
 public final class ChangedFilesIntegrationHarness {
     private final Object runDisplayLock = new Object();
     private final ThreadLocal<Long> notificationEpoch = new ThreadLocal<>();
-    private long displayEpoch, selectedRunSequence;
+    private long displayEpoch, selectedRunSequence, selectedTeamSequence;
     private boolean viewDisposed;
     private String threadId;
     private Path currentCwd;

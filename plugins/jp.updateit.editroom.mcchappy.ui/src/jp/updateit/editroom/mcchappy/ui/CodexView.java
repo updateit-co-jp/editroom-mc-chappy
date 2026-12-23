@@ -280,6 +280,7 @@ public final class CodexView extends ViewPart
     private Map<String, Set<Path>> savedPathsWithoutBase = Map.of();
     private long visibleSavedThreadEpoch = -1L;
     private long selectedRunSequence;
+    private long selectedTeamSequence;
     private boolean replayingRun;
     private boolean runSnapshotAwaitingReady;
     private final Object runDisplayLock = new Object();
@@ -2424,6 +2425,7 @@ public final class CodexView extends ViewPart
             clearPendingTranscriptUpdates();
             clearPendingStatusUpdate();
             selectedRun = null;
+            selectedTeamSequence = 0L;
             archivedReadOnlyThreadId = archived ? requestedThreadId : null;
             threadId = null; // Never accidentally send to the previous selection.
             turnId = null;
@@ -2496,6 +2498,7 @@ public final class CodexView extends ViewPart
             agentMessagePhases.clear();
             contextModeMcpItems.clear();
             clearContextModeActivity();
+            if (selectedRun != run) selectedTeamSequence = 0L;
             selectedRun = run;
             archivedReadOnlyThreadId = null;
             threadId = run.threadId();
@@ -2545,7 +2548,7 @@ public final class CodexView extends ViewPart
             // No thread/read/resume RPC, no stopped worker, and no stale disk
             // snapshot can overwrite an event that arrived during navigation.
             RunEventJournal.Snapshot snapshot = run.replay();
-            selectedRunSequence = snapshot.sequence();
+            selectedRunSequence = selectedTeamSequence = snapshot.sequence();
             replayingRun = true;
             try {
                 for (RunEventJournal.Event event : snapshot.events()) {
@@ -2864,7 +2867,7 @@ public final class CodexView extends ViewPart
         // outstanding turns in their own processes.
         displayEpoch++;
         selectedRun = null;
-        selectedRunSequence = 0L;
+        selectedRunSequence = selectedTeamSequence = 0L;
         runSnapshotAwaitingReady = false;
         cancelInlineUserInputSilently();
         clearPendingStatusUpdate();
@@ -3097,7 +3100,7 @@ public final class CodexView extends ViewPart
             synchronized (runDisplayLock) {
                 displayEpoch++;
                 selectedRun = run;
-                selectedRunSequence = 0L;
+                selectedRunSequence = selectedTeamSequence = 0L;
                 runSnapshotAwaitingReady = false;
                 threadId = previous;
                 turnId = null;
@@ -4564,7 +4567,26 @@ public final class CodexView extends ViewPart
         updateRunFileResults(run, event.method(), event.params());
         if ("turn/started".equals(event.method())) refreshRunHistoryRow(run);
         synchronized (runDisplayLock) {
-            if (viewDisposed || selectedRun != run || event.sequence() <= selectedRunSequence) return;
+            if (viewDisposed || selectedRun != run) return;
+            if ("item/localTeamEvent".equals(event.method())) {
+                if (event.sequence() <= selectedTeamSequence) return;
+                // Team workers may deliver journal entries in a different order from
+                // their sequence numbers. Read only their uncoalesced progress rows;
+                // never replay accumulated transport deltas or advance their watermark.
+                for (RunEventJournal.Event pending : run.teamEvents(selectedTeamSequence, event.sequence())) {
+                    selectedTeamSequence = pending.sequence();
+                    presentRunNotification(run, pending.method(), pending.sequence() == event.sequence()
+                            ? event.params() : pending.params());
+                }
+                // If a later publisher has already evicted this entry from the bounded
+                // replay journal, the observer still owns its original payload.
+                if (event.sequence() > selectedTeamSequence) {
+                    selectedTeamSequence = event.sequence();
+                    presentRunNotification(run, event.method(), event.params());
+                }
+                return;
+            }
+            if (event.sequence() <= selectedRunSequence) return;
             selectedRunSequence = event.sequence();
             presentRunNotification(run, event.method(), event.params());
         }
@@ -4743,10 +4765,12 @@ public final class CodexView extends ViewPart
                 JsonValues.string(params.get("message")));
         case "item/localSettingsRejected" -> chatRenderer.appendSystem("Turn settings rejected",
                 JsonValues.string(params.get("message")));
-        case "item/localTeamEvent" -> { // MultipleAgentCoordinator.TEAM_EVENT
+        // MultipleAgentCoordinator.TEAM_EVENT. Unlike the journal-only item/local* events
+        // above, it is also published live from worker threads.
+        case "item/localTeamEvent" -> ui(() -> {
             flushPendingTranscriptUpdatesNow();
             chatRenderer.appendSystem(UiMessages.text("team.title"), teamEventText(params));
-        }
+        });
         case "item/agentMessage/delta" -> handleAgentMessageDelta(params);
         case "item/commandExecution/outputDelta" -> {
             turnLatency.markFirstOutput();

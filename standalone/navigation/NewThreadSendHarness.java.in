@@ -32,7 +32,7 @@ public final class NewThreadSendHarness implements CodexTurnCoordinator.Observer
     private Path currentCwd;
     private boolean reasoningEffortSelectionInitialized, runSnapshotAwaitingReady, turnPresentationActive;
     private boolean failResizeOnce;
-    private long displayEpoch, selectedRunSequence;
+    private long displayEpoch, selectedRunSequence, selectedTeamSequence;
     private final Text prompt = new Text(), historyStatus = new Text();
     private final Button sendButton = new Button(), stopButton = new Button();
     private static final int HISTORY_FILTER_ARCHIVED = 2;

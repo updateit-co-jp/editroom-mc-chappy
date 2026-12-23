@@ -3,6 +3,8 @@ package jp.updateit.editroom.mcchappy.ui;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.ToLongFunction;
 import org.eclipse.swt.widgets.Display;
 import jp.updateit.editroom.mcchappy.core.*;
@@ -16,6 +18,7 @@ public final class RunNavigationHarness implements CodexTurnCoordinator.Observer
     private final ThreadLocal<Long> notificationEpoch = new ThreadLocal<>();
     private long displayEpoch;
     private long selectedRunSequence;
+    private long selectedTeamSequence;
     private boolean replayingRun, viewDisposed, runSnapshotAwaitingReady, turnPresentationActive;
     private CodexTurnCoordinator.Run selectedRun;
     private CodexTurnCoordinator turns;
@@ -31,7 +34,7 @@ public final class RunNavigationHarness implements CodexTurnCoordinator.Observer
     private final Map<String, String> agentMessagePhases = new HashMap<>();
     private final Set<String> contextModeMcpItems = new HashSet<>();
     private final ActivityHistory activityHistory = null;
-    private static class UiMessages { static String text(String key) { return key; } }
+    private static class UiMessages { static String text(String key, Object... args) { return key + (args.length == 0 ? "" : List.of(args)); } }
     private static class ActivityHistory {
         Map<String, Object> previous(Object run, Runnable ready) { return Map.of(); }
     }
@@ -76,7 +79,11 @@ public final class RunNavigationHarness implements CodexTurnCoordinator.Observer
     private void updateRunFileResults(CodexTurnCoordinator.Run run,
             String method, Map<String, Object> params) { }
     private void restoreFailedDraft(CodexTurnCoordinator.Run run) { }
-    private void flushPendingTranscriptUpdatesNow() { }
+    private static final Thread UI_THREAD = Thread.currentThread();
+    private static void requireUiThread(String what) {
+        require(Thread.currentThread() == UI_THREAD, what + " must run on the UI thread");
+    }
+    private void flushPendingTranscriptUpdatesNow() { requireUiThread("transcript flush"); }
     private void flushPendingActivityUpdateNow() { }
     private void stopTurnPresentation() { turnPresentationActive = false; activityFlushGeneration++; }
     private void startTurnPresentation(String mode) { turnPresentationActive = true; chatRenderer.log.add("THINKING"); }
@@ -114,6 +121,10 @@ public final class RunNavigationHarness implements CodexTurnCoordinator.Observer
         } else if ("turn/completed".equals(method)) {
             ui(() -> { turnPresentationActive = false; chatRenderer.log.add("DONE"); });
         }
+        switch (method) {
+            // __TEAM_EVENT_CASE__
+            default -> { }
+        }
     }
 
     public static void main(String[] args) {
@@ -121,6 +132,41 @@ public final class RunNavigationHarness implements CodexTurnCoordinator.Observer
         var workers = new ArrayList<Worker>();
         view.turns = new CodexTurnCoordinator(scope -> {
             Worker worker = new Worker("thread-" + workers.size()); workers.add(worker); return worker;
+        });
+        // Pause after the first journal entry was recorded, before the View receives it.
+        // Another worker must be able to publish while this observer is stalled.
+        var firstRecorded = new CountDownLatch(1);
+        var resumeFirst = new CountDownLatch(1);
+        var switchRecorded = new CountDownLatch(1);
+        var resumeSwitch = new CountDownLatch(1);
+        var endingRecorded = new CountDownLatch(1);
+        var resumeEnding = new CountDownLatch(1);
+        var transportRecorded = new CountDownLatch(1);
+        var resumeTransport = new CountDownLatch(1);
+        view.turns.addObserver(new CodexTurnCoordinator.Observer() {
+            public void onRunReady(CodexTurnCoordinator.Run run, ThreadSession session) { }
+            public void onRunNotification(CodexTurnCoordinator.Run run, String method, Map<String,Object> params) { }
+            public void onRunEvent(CodexTurnCoordinator.Run run, RunEventJournal.Event e) {
+                if ("concurrent-first".equals(e.params().get("code"))) {
+                    firstRecorded.countDown();
+                    await(resumeFirst);
+                    // Reentrant publication from an Observer must not wait or pass itself.
+                    view.turns.publishLocalEvent(run, "item/localTeamEvent",
+                            Map.of("code", "reentrant", "args", List.of("x")));
+                } else if ("switch-first".equals(e.params().get("code"))) {
+                    switchRecorded.countDown();
+                    await(resumeSwitch);
+                } else if ("ending-first".equals(e.params().get("code"))) {
+                    endingRecorded.countDown();
+                    await(resumeEnding);
+                } else if ("before-team".equals(e.params().get("delta"))) {
+                    transportRecorded.countDown();
+                    await(resumeTransport);
+                }
+            }
+            public void onRunFinished(CodexTurnCoordinator.Run run, Throwable failure) { }
+            public void onRunStatus(CodexTurnCoordinator.Run run, String value) { }
+            public CompletableFuture<Object> onRunServerRequest(CodexTurnCoordinator.Run run, ServerRequest req) { return null; }
         });
         view.turns.addObserver(view);
         var runs = new ArrayList<CodexTurnCoordinator.Run>();
@@ -155,8 +201,78 @@ public final class RunNavigationHarness implements CodexTurnCoordinator.Observer
         require(view.chatRenderer.log.stream().filter(text -> text.startsWith("DELTA:")).count() == 1,
                 "watermark must prevent replaying the same delta twice");
 
+        // Team progress is published by worker threads: paint it on the UI thread, in order,
+        // only in its own conversation, and exactly once after navigation replays it.
+        teamEvent(view, runs.get(0), "first");
+        teamEvent(view, runs.get(0), "second");
+        teamEvent(view, runs.get(1), "elsewhere");
+        require(teamRows(view).isEmpty(), "a team event must not paint on the publishing thread");
+        view.backend.drain();
+        require(teamRows(view).equals(List.of("team.title:team.event.first[x]", "team.title:team.event.second[x]")),
+                "visible team events: " + teamRows(view));
+        teamEvent(view, runs.get(0), "third"); // queued under the old epoch
+        view.openRun(runs.get(1));
+        view.backend.drain();
+        require(teamRows(view).equals(List.of("team.title:team.event.elsewhere[x]")),
+                "a queued team event must not reach another conversation: " + teamRows(view));
+        view.openRun(runs.get(0));
+        view.backend.drain();
+        require(teamRows(view).size() == 3, "navigation must replay each team event once: " + teamRows(view));
+
+        Thread firstPublisher = new Thread(() -> teamEvent(view, runs.get(0), "concurrent-first"));
+        firstPublisher.start();
+        await(firstRecorded);
+        try {
+            teamEvent(view, runs.get(0), "concurrent-second");
+            workers.get(0).delta("concurrent-delta");
+        } finally { resumeFirst.countDown(); }
+        join(firstPublisher);
+        view.backend.drain();
+        require(teamRows(view).equals(List.of("team.title:team.event.first[x]", "team.title:team.event.second[x]",
+                "team.title:team.event.third[x]", "team.title:team.event.concurrent-first[x]",
+                "team.title:team.event.concurrent-second[x]", "team.title:team.event.reentrant[x]")),
+                "concurrent progress lost or reordered: " + teamRows(view));
+        require(view.chatRenderer.log.stream().filter(text -> text.equals("DELTA:concurrent-delta")).count() == 1,
+                "concurrent transport delta must not be lost or repeated: " + view.chatRenderer.log);
+
+        // Navigation can replay an admitted entry while its live callback is pending.
+        // That entry must not be shown twice and subsequent notifications must still appear.
+        Thread switchPublisher = new Thread(() -> teamEvent(view, runs.get(0), "switch-first"));
+        switchPublisher.start();
+        await(switchRecorded);
+        try {
+            teamEvent(view, runs.get(0), "switch-second");
+            view.openRun(runs.get(1));
+            view.openRun(runs.get(0));
+        } finally { resumeSwitch.countDown(); }
+        join(switchPublisher);
+        view.backend.drain();
+        require(teamRows(view).stream().filter(text -> text.contains("switch-first")).count() == 1
+                && teamRows(view).stream().filter(text -> text.contains("switch-second")).count() == 1
+                && teamRows(view).size() == 8, "concurrent navigation duplicated or lost events: " + teamRows(view));
+
+        // The reverse race: Team progress must not consume the watermark reserved
+        // for an earlier transport event whose View delivery was delayed.
+        Thread earlyTransport = new Thread(() -> workers.get(0).delta("before-team"));
+        earlyTransport.start();
+        await(transportRecorded);
+        try { teamEvent(view, runs.get(0), "after-transport"); }
+        finally { resumeTransport.countDown(); }
+        join(earlyTransport);
+        view.backend.drain();
+        require(view.chatRenderer.log.stream().filter(text -> text.equals("DELTA:before-team")).count() == 1,
+                "Team notification must not consume an older transport delta: " + view.chatRenderer.log);
+
+        // Team delivery must not block the transport's ordinary completion path.
+        Thread endingPublisher = new Thread(() -> teamEvent(view, runs.get(0), "ending-first"));
+        endingPublisher.start();
+        await(endingRecorded);
+        try {
+            workers.get(0).finish("A-final");
+            require(!runs.get(0).busy(), "Team notification must not block ordinary transport termination");
+        } finally { resumeEnding.countDown(); }
+        join(endingPublisher);
         // Complete A while an old epoch's callbacks are still queued, then switch twice.
-        workers.get(0).finish("A-final");
         view.openRun(runs.get(2));
         view.openRun(runs.get(0));
         view.backend.drain();
@@ -207,6 +323,27 @@ public final class RunNavigationHarness implements CodexTurnCoordinator.Observer
         System.out.println("REAL VIEW NAVIGATION / EPOCH / REPLAY / QUESTION / TIMER REGRESSION PASSED");
     }
 
+    private static void await(CountDownLatch latch) {
+        try { require(latch.await(4, TimeUnit.SECONDS), "notification concurrency test timed out"); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AssertionError(e); }
+    }
+    private static void join(Thread worker) {
+        try {
+            worker.join(TimeUnit.SECONDS.toMillis(4));
+            require(!worker.isAlive(), "publisher did not finish");
+        } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AssertionError(e); }
+    }
+
+    private static void teamEvent(RunNavigationHarness view, CodexTurnCoordinator.Run run, String code) {
+        Thread worker = new Thread(() -> view.turns.publishLocalEvent(run, "item/localTeamEvent",
+                Map.of("code", code, "args", List.of("x"))), "team-worker");
+        worker.start();
+        join(worker);
+    }
+    private static List<String> teamRows(RunNavigationHarness view) {
+        return view.chatRenderer.log.stream().filter(text -> text.startsWith("team.title:")).toList();
+    }
+
     private static CodexTurnCoordinator.Submission input(String prompt) {
         Path cwd = Path.of(".").toAbsolutePath().normalize();
         ProjectScope scope = new ProjectScope(cwd, List.of(new ProjectScope.ProjectRoot("P", cwd)), true);
@@ -236,7 +373,7 @@ public final class RunNavigationHarness implements CodexTurnCoordinator.Observer
         void appendAssistant(String message) { log.add("ASSISTANT:" + message); }
         void clear() { }
         void finishStreaming() { }
-        void appendSystem(String label, String text) { log.add(label + ":" + text); }
+        void appendSystem(String label, String text) { requireUiThread("appendSystem"); log.add(label + ":" + text); }
     }
     private static final class QueueBackend implements SwtUiScheduler.Backend {
         final ArrayDeque<Runnable> queue = new ArrayDeque<>();

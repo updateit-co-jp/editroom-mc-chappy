@@ -29,6 +29,7 @@ class HistoryThreadCompileHarness {
     private final CompletableFuture<LoadedThread> loaded = new CompletableFuture<>();
     private final Object runDisplayLock = new Object();
     private long displayEpoch;
+    private long selectedTeamSequence;
     private Object selectedRun;
     private String threadId;
     private String archivedReadOnlyThreadId;

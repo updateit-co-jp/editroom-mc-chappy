@@ -269,6 +269,9 @@ final class CodexTurnCoordinator implements AutoCloseable {
         Submission submission() { return submission; }
         ThreadSnapshot initialThread() { return initialThread; }
         RunEventJournal.Snapshot replay() { return journal.snapshot(); }
+        List<RunEventJournal.Event> teamEvents(long after, long through) {
+            return journal.teamEvents(after, through);
+        }
         void recordLocalSteer(String text) {
             // Preserve supplemental user messages when the View is switched or
             // closed. These belong to this run, never the currently selected UI.

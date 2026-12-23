@@ -16,7 +16,7 @@ public final class CompletionTranscriptHarness {
     private boolean transcriptFlushScheduled, replayingRun, viewDisposed, statusFlushScheduled;
     private int transcriptFlushGeneration, statusFlushGeneration;
     private String pendingStatusValue, displayedStatus;
-    private long displayEpoch = 1, selectedRunSequence;
+    private long displayEpoch = 1, selectedRunSequence, selectedTeamSequence;
     private String threadId = "completion-thread", turnId = "completion-turn";
     private String activeTurnMode = "default", completedPlanText, lastTurnTiming;
     private Path currentCwd = Path.of(".").toAbsolutePath();
@@ -116,6 +116,7 @@ public final class CompletionTranscriptHarness {
             State state() { return busy && !completed ? State.RUNNING : State.COMPLETED; }
             long elapsedMillis() { return 10; }
             String diagnostic() { return "done"; }
+            List<RunEventJournal.Event> teamEvents(long after, long through) { return List.of(); }
             Submission submission() { return new Submission(Path.of(".").toAbsolutePath()); }
         }
     }

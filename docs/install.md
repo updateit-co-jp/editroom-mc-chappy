@@ -63,7 +63,7 @@ dist/editroom-mc-chappy-dropins-1.0.0-dev001.zip
 ## p2 による導入（更新サイトURLまたはローカルArchive）
 
 1. `Help > Install New Software...`
-2. 「Add...」で、管理者が公開する更新サイトのURLを入力するか、「Archive...」で次のZIPを選択
+2. 「Add...」で、開発版の更新サイト `https://updateit-co-jp.github.io/editroom-mc-chappy/updates/preview/` を入力するか、「Archive...」で次のZIPを選択
 
 ```text
 dist/editroom-mc-chappy-update-site-1.0.0-dev001.zip

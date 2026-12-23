@@ -60,6 +60,14 @@ ChatGPT で接続してゲージを表示している間は、最後の取得要
 | 変更履歴 | [CHANGELOG.md](CHANGELOG.md) / [release-notes/](release-notes/) |
 | トラブルシューティング | [docs/ECLIPSE_LOG_TROUBLESHOOTING.md](docs/ECLIPSE_LOG_TROUBLESHOOTING.md) |
 
+## EDITROOM シリーズ
+
+update it, Inc. がメンテナンスする OSS です。
+
+- **MC-Chappy**（このリポジトリ）: Eclipse から OpenAI Codex を使うプラグイン — [公式ページ](https://updateit-co-jp.github.io/editroom-mc-chappy/)
+- [udi-subclipse](https://github.com/updateit-co-jp/editroom-subclipse): Eclipse 用の Subversion プラグイン — [公式ページ](https://updateit-co-jp.github.io/editroom-subclipse/)
+- [trac moon](https://github.com/updateit-co-jp/editroom-tracmoon): Trac をもとにしたプロジェクト管理ツール — [公式ページ](https://updateit-co-jp.github.io/editroom-tracmoon/)
+
 ## ライセンス
 
 自前のコードは [MIT](LICENSE)、Codex プロトコルの投影スキーマと生成 DTO は [Apache-2.0](LICENSES/Apache-2.0.txt) です。帰属表示は [NOTICE](NOTICE)、別途取得するランタイムの条件は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。

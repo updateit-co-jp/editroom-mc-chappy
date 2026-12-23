@@ -4,7 +4,7 @@
 
 > OpenAI・Eclipse Foundation の公式製品ではない独立したプラグインです。
 
-開発版: **1.0.0-dev002**（安定版 1.0.0 の候補版。安定版は未公開）。版の付け方は [リリースとバージョン](docs/release.md) を参照してください。
+現在配布されている版とダウンロード先は [公式 Releases](https://github.com/updateit-co-jp/editroom-mc-chappy/releases) を確認してください。Pre-release は評価用です。版の付け方は [リリースとバージョン](docs/release.md) を参照してください。
 
 ## 主な機能
 

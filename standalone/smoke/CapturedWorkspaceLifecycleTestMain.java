@@ -216,6 +216,10 @@ public final class CapturedWorkspaceLifecycleTestMain {
             subject.finished(run);
             require(subject.changes.filesForTurn(worker.thread, worker.turn).files().size() == 48,
                     "streaming capture did not record every modified file");
+            try (var saved = Files.list(subject.history)) {
+                long count = saved.filter(path -> path.toString().endsWith(".snapshot")).count();
+                require(count == 48, "each captured comparison must be saved once, or copies evict the originals: " + count);
+            }
             FileChangeSupport restored = subject.restore(project);
             for (Path path : modified) exact(restored, worker, project, path, before, after);
             require(subject.changes.collectionStatus(worker.thread) == null,

@@ -371,6 +371,11 @@ final class TurnChangeHistory {
         notifyChanged(thread);
     }
 
+    private static boolean captured(Snapshot snapshot, Path path) {
+        return snapshot.operations().stream().anyMatch(operation ->
+                WORKSPACE_SNAPSHOT_ID.equals(operation.itemId()) && touches(operation, path.toString()));
+    }
+
     private static boolean touches(FileChangeRecord operation, String path) {
         return operation != null && operation.files().stream().anyMatch(file -> file.path().equals(path));
     }
@@ -415,8 +420,7 @@ final class TurnChangeHistory {
         // server's apply_patch-only aggregate, even after a full history reload.
         // An unavailable capture must also stay unavailable; today's disk or a
         // partial server patch cannot substitute for its missing original bytes.
-        if (snapshot.operations().stream().anyMatch(operation ->
-                WORKSPACE_SNAPSHOT_ID.equals(operation.itemId()) && touches(operation, path.toString()))) {
+        if (captured(snapshot, path)) {
             HistoricalFileReview captured = reviews.get(HistoricalReviewStore.key(
                     thread, turn, WORKSPACE_SNAPSHOT_ID, path.toString()));
             return captured != null ? captured : HistoricalFileReview.unavailable(
@@ -500,7 +504,10 @@ final class TurnChangeHistory {
                     Path path = Path.of(file.path());
                     HistoricalFileReview review = read(thread, turn, path, snapshot);
                     if (review != null && review.available()) {
-                        reviews.put(HistoricalReviewStore.key(thread, turn, candidateId, path.toString()), review);
+                        // read() always uses the capture's own entry. Copying it again on every index
+                        // write can fill the disk limit and evict the only entry that is ever read.
+                        if (!captured(snapshot, path)) reviews.put(
+                                HistoricalReviewStore.key(thread, turn, candidateId, path.toString()), review);
                         snapshotId = candidateId;
                     }
                 }

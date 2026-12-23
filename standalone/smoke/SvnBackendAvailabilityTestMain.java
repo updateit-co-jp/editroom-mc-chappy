@@ -131,6 +131,7 @@ public final class SvnBackendAvailabilityTestMain {
         }
         checkDirectories(context);
         checkUncommitted(context);
+        checkEmptyAndBinary(context);
         checkEditroomSubclipse(resolved, context);
         checkCommitResultAfterBundleRemoval(runtime, context);
         plugin.stop(runtime.getBundleContext());
@@ -226,6 +227,33 @@ public final class SvnBackendAvailabilityTestMain {
             }
         }
         System.out.println("PASS SVN info, diff and commit check of added, copied and replaced items");
+    }
+    private static void checkEmptyAndBinary(SvnExecutionContext context) throws Exception {
+        JhlClientAdapter adapter = new JhlClientAdapter(); SVNProviderPlugin.client = adapter;
+        Path dir = java.nio.file.Files.createTempDirectory("svn-mixed-diff-").toRealPath();
+        try {
+            Path added=java.nio.file.Files.createFile(dir.resolve("new.txt")), removed=dir.resolve("gone.txt"),
+                    text=java.nio.file.Files.writeString(dir.resolve("edited.txt"),"CHANGED\n"),
+                    binary=java.nio.file.Files.write(dir.resolve("binary.txt"),new byte[]{0,1});
+            adapter.schedules=Map.of(added.toFile(),"add",removed.toFile(),"delete");
+            require(directoryDiff(added,context).contains("Added: "+added), "show empty additions");
+            require(directoryDiff(removed,context).contains("Deleted: "+removed), "show empty deletions");
+            for (var order:List.of(List.of(binary,text,added,removed),List.of(removed,added,text,binary))) {
+                adapter.changed=order.stream().map(Path::toFile).toList();
+                String patch=directoryDiff(dir,context);
+                require(patch.contains("Added: "+added) && patch.contains("Deleted: "+removed)
+                        && patch.contains("Binary content differs: "+binary) && patch.contains("+CHANGED")
+                        && patch.contains("Property changes on: "+binary),"mixed directory diff: "+patch);
+            }
+            for(String kind:List.of("added","deleted")) {
+                adapter.emptyHistoryKind = kind;
+                var change=(SvnResult.DiffResult)run("diff",Map.of("path",text.toString(),"url","^/trunk","change",7),text,context);
+                require(change.unifiedDiff().contains((kind.equals("added")?"Added: ":"Deleted: ")+"file:///repo/trunk/a.txt")
+                        && !change.unifiedDiff().contains("@@"),"empty history preserves direction without synthetic text hunks");
+            }
+        } finally {
+            try(var paths=java.nio.file.Files.walk(dir)) {for(Path p:paths.sorted(Comparator.reverseOrder()).toList()) java.nio.file.Files.deleteIfExists(p);}
+        }
     }
     private static String directoryDiff(Path target, SvnExecutionContext context) throws Exception {
         return ((SvnResult.DiffResult) run("diff", Map.of("path", target.toString()), target, context)).unifiedDiff();
@@ -342,12 +370,14 @@ public final class SvnBackendAvailabilityTestMain {
             return 8;
         }
         final CountDownLatch started = new CountDownLatch(1), stopped = new CountDownLatch(1);
+        String emptyHistoryKind;
         boolean block; Object start; long limit; String lastUrl, lastPeg;
         public LogRow[] getLogMessages(SVNUrl url, Object peg, Object startRevision, Object endRevision, boolean stopOnCopy, boolean verbose, long max) {
             calls.incrementAndGet(); lastUrl = url.toString(); lastPeg = peg.toString(); start = startRevision; limit = max;
             return new LogRow[] {new Entry()};
         }
         public java.io.InputStream getContent(SVNUrl url, Object revision, Object peg) {
+            if (emptyHistoryKind != null) return java.io.InputStream.nullInputStream();
             lastUrl = url.toString(); lastPeg = peg.toString();
             for(String name : List.of("old","moved")) if(lastUrl.endsWith("/"+name+"/a.txt"))
                 return new java.io.ByteArrayInputStream(((name.equals("old")?"real-":"unrelated-")+revision+"\n").getBytes(StandardCharsets.UTF_8));
@@ -373,7 +403,7 @@ public final class SvnBackendAvailabilityTestMain {
         public Annotations annotate(SVNUrl url, Object start, Object end, Object peg, boolean ignoreMimeType, boolean merged) { return new Annotations(); }
         public Summary[] diffSummarize(SVNUrl url, Object peg, Object start, Object end, int depth, boolean ignoreAncestry) {
             if (depth != 5) throw new AssertionError("wrong repository diff depth");
-            return new Summary[] {new Summary()};
+            return new Summary[] {emptyHistoryKind == null ? new Summary() : new Summary(emptyHistoryKind, false)};
         }
         public LogRow[] getLogMessages(java.io.File path, Object startRevision, Object endRevision, boolean stopOnCopy, boolean verbose, long max) throws InterruptedException {
             calls.incrementAndGet(); start = startRevision; limit = max;
@@ -415,7 +445,7 @@ public final class SvnBackendAvailabilityTestMain {
         public String getSchedule() { return schedule; }
         public SVNUrl getCopyUrl() { return copySource == null ? null : new SVNUrl(copySource); }
         public Revision getCopyRev() { return copySource == null ? null : new Revision(4); }
-        private Revision committed() { return schedule.equals("normal") || copySource != null ? new Revision() : null; }
+        private Revision committed() { return schedule.equals("normal") || schedule.equals("delete") || copySource != null ? new Revision() : null; }
         Info(java.io.File file) { this(file, !file.getName().endsWith(".txt") ? "file:///repo/branches/V2" : "file:///repo/branches/V2/a.txt"); }
         Info(java.io.File file, String url) { this.file = file; this.url = url; }
         public java.io.File getFile() { return file; } public String getUrl() { return url; }
@@ -453,7 +483,10 @@ public final class SvnBackendAvailabilityTestMain {
         public String getAuthor(int line) { return "user"; } public String getLine(int line) { return "old"; }
     }
     public static final class Summary {
-        public String getDiffKind() { return "modified"; } public boolean propsChanged() { return true; } public String getPath() { return "a.txt"; }
+        private final String kind; private final boolean propertiesChanged;
+        Summary() { this("modified",true); }
+        Summary(String kind, boolean propertiesChanged) {this.kind=kind;this.propertiesChanged=propertiesChanged;}
+        public String getDiffKind() { return kind; } public boolean propsChanged() { return propertiesChanged; } public String getPath() { return "a.txt"; }
     }
     private static void require(boolean value, String label) { if (!value) throw new AssertionError(label); }
 }

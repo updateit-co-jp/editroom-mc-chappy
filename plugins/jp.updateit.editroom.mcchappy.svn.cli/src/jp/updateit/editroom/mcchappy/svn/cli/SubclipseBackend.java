@@ -325,6 +325,7 @@ public final class SubclipseBackend implements SvnBackend {
                                 .append(SvnInternalDiff.unified(name, oldValue, newValue));
                 }
             }
+            if ("added".equals(kind) || "deleted".equals(kind)) patch.append(nodeChange(kind, url));
             if (patch.length() > SvnOutputLimiter.MAX_RAW_BYTES) throw new SvnToolException("SVN diff exceeds the input limit");
         }
         return r.summarize() ? new SummaryResult(List.copyOf(summary)) : new DiffResult(patch.toString());
@@ -429,6 +430,8 @@ public final class SubclipseBackend implements SvnBackend {
         boolean directory = nodeKind(local).equals("dir");
         byte[] before = new byte[0], after = new byte[0];
         boolean againstBase = from == null || from.equals("BASE");
+        String schedule = to == null && againstBase ? string(local, "getSchedule") : null;
+        boolean scheduledDelete = "delete".equals(schedule);
         Base base = againstBase ? base(c, file, local) : null;
         if (!directory) {
             // The adapter returns no content for the BASE of a copied file and fails for a replaced one.
@@ -437,16 +440,21 @@ public final class SubclipseBackend implements SvnBackend {
                 before = in.readNBytes(SvnOutputLimiter.MAX_RAW_BYTES + 1);
             }
             if (to == null) {
-                if (Files.exists(file.toPath())) try (InputStream in = Files.newInputStream(file.toPath())) { after = in.readNBytes(SvnOutputLimiter.MAX_RAW_BYTES + 1); }
+                if (!scheduledDelete && Files.exists(file.toPath())) try (InputStream in = Files.newInputStream(file.toPath())) { after = in.readNBytes(SvnOutputLimiter.MAX_RAW_BYTES + 1); }
             } else try (InputStream in = (InputStream) call(c.adapter, "getContent", file, c.rev(to, "WORKING"))) {
                 after = in.readNBytes(SvnOutputLimiter.MAX_RAW_BYTES + 1);
             }
         }
         context.checkActive();
         if (before.length > SvnOutputLimiter.MAX_RAW_BYTES || after.length > SvnOutputLimiter.MAX_RAW_BYTES) throw new SvnToolException("SVN diff exceeds the input limit");
-        for (byte[] bytes : List.of(before, after)) for (byte b : bytes) if (b == 0) throw new SvnToolException("Binary diff is unavailable");
-        StringBuilder patch = new StringBuilder(SvnInternalDiff.unified(file.toString(), new String(before, context.textCharset(file.toPath())),
-                new String(after, context.textCharset(file.toPath()))));
+        StringBuilder patch = new StringBuilder();
+        if ("add".equals(schedule)) patch.append(nodeChange("added", file.toString()));
+        if (scheduledDelete) patch.append(nodeChange("deleted", file.toString()));
+        if (!Arrays.equals(before, after)) {
+            if (containsNul(before) || containsNul(after)) patch.append("Binary content differs: ").append(file).append('\n');
+            else patch.append(SvnInternalDiff.unified(file.toString(), new String(before, context.textCharset(file.toPath())),
+                    new String(after, context.textCharset(file.toPath()))));
+        }
         if (againstBase && base == null && string(local, "getSchedule").equals("replace"))
             patch.insert(0, "Replaced; the previously committed content is not shown: " + file + "\n");
         if (!r.ignoreProperties()) {
@@ -454,7 +462,7 @@ public final class SubclipseBackend implements SvnBackend {
             Map<String, String> oldProperties = Map.of();
             if (!againstBase) oldProperties = propertyMap(array(call(c.adapter, "getProperties", url, c.remoteRev(from, "BASE", local), c.remoteRev(null, "BASE", local), false)));
             else if (base != null && number(base.revision()) > 0) oldProperties = propertyMap(array(call(c.adapter, "getProperties", base.url(), base.revision(), base.revision(), false)));
-            Map<String, String> newProperties = to == null && !Files.exists(file.toPath()) ? Map.of() : propertyMap(to == null ? array(call(c.adapter, "getProperties", file, false))
+            Map<String, String> newProperties = to == null && (scheduledDelete || !Files.exists(file.toPath())) ? Map.of() : propertyMap(to == null ? array(call(c.adapter, "getProperties", file, false))
                     : array(call(c.adapter, "getProperties", url, c.remoteRev(to, "BASE", local), c.remoteRev(null, "BASE", local), false)));
             Set<String> names = new TreeSet<>(oldProperties.keySet()); names.addAll(newProperties.keySet());
             for (String name : names) {
@@ -467,6 +475,13 @@ public final class SubclipseBackend implements SvnBackend {
         return patch.toString();
     }
 
+    private static String nodeChange(String kind, String path) {
+        return ("added".equals(kind) ? "Added: " : "Deleted: ") + path + "\n";
+    }
+    private static boolean containsNul(byte[] bytes) {
+        for (byte value : bytes) if (value == 0) return true;
+        return false;
+    }
     private static Map<String, String> propertyMap(Object[] properties) throws Exception {
         Map<String, String> result = new TreeMap<>();
         long size = 0;

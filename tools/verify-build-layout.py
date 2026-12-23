@@ -2264,10 +2264,13 @@ def verify_ci() -> None:
     if "mvn -B -ntp clean verify" in workflow.replace("./mvnw -B -ntp clean verify", ""):
         fail("CI contains an unpinned system Maven build")
     for marker in ("dist/*.zip", "dist/*.sha256", "actions/setup-java",
-                   "java-version: '21'", "ubuntu-latest", "draft: true",
+                   "java-version: '21'", "ubuntu-latest", "tools/create-release-draft.py",
                    "tools/release-plan.py", "forceContextQualifier", "tools/verify-release-version.py"):
         if marker not in workflow:
             fail(f"Release build workflow is missing {marker}")
+    guard = read("tools/create-release-draft.py")
+    if '"--draft"' not in guard or '"--verify-tag"' not in guard:
+        fail("Release creation must verify its tag and must create only drafts")
     # Release publishing runs on Linux. Native verification is a separate
     # local test path and only a release prerequisite when configured as such.
     if "needs: native-verification" in workflow:

@@ -59,6 +59,7 @@ jobs:
           python3 -B tools/verify-workspace-import.py
           python3 -B tools/verify-build-layout.py
           python3 -B tools/test_validate_p2_archive.py
+          python3 -B tools/test_create_release_draft.py
 
       - name: Build release archives
         env:
@@ -90,6 +91,10 @@ jobs:
   draft-release:
     if: github.event_name == 'push'
     needs: build
+    # Serialize create operations for the same tag, including reruns.
+    concurrency:
+      group: release-draft-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -102,13 +107,9 @@ jobs:
         with:
           name: release-archives
           path: dist
-      - name: Create GitHub Release draft
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/*.zip
-            dist/*.sha256
-          body_path: release-notes/RELEASE_NOTES_${{ needs.build.outputs.release-version }}.md
-          prerelease: ${{ needs.build.outputs.prerelease == 'true' }}
-          fail_on_unmatched_files: true
-          draft: true
+      - name: Create a new draft; never replace an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: python3 -B tools/create-release-draft.py --tag "$RELEASE_TAG" --prerelease "$PRERELEASE"

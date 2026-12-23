@@ -65,7 +65,7 @@ ChatGPT で接続してゲージを表示している間は、最後の取得要
 update it, Inc. がメンテナンスする OSS です。
 
 - **MC-Chappy**（このリポジトリ）: Eclipse から OpenAI Codex を使うプラグイン — [公式ページ](https://updateit-co-jp.github.io/editroom-mc-chappy/)
-- [udi-subclipse](https://github.com/updateit-co-jp/editroom-subclipse): Eclipse 用の Subversion プラグイン — [公式ページ](https://updateit-co-jp.github.io/editroom-subclipse/)
+- [editroom-subclipse](https://github.com/updateit-co-jp/editroom-subclipse): Eclipse 用の Subversion プラグイン — [公式ページ](https://updateit-co-jp.github.io/editroom-subclipse/)
 - [trac moon](https://github.com/updateit-co-jp/editroom-tracmoon): Trac をもとにしたプロジェクト管理ツール — [公式ページ](https://updateit-co-jp.github.io/editroom-tracmoon/)
 
 ## ライセンス

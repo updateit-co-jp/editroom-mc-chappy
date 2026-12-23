@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="MC-Chappyは、Eclipse IDEからOpenAI Codexを使うための独立したプラグインです。">
+  <title>MC-Chappy | EDITROOM-mc-chappy</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="wrap">
+    <p class="series">EDITROOM-mc-chappy</p>
+    <h1>MC-Chappy</h1>
+    <p class="intro">Eclipse IDEからOpenAI Codexを使うためのプラグイン。</p>
+    <p class="status">安定版はまだ公開していません。<a href="#preview">開発版（評価用）</a>を試せます。</p>
+    <p><a href="https://github.com/updateit-co-jp/editroom-mc-chappy">GitHub</a></p>
+  </header>
+  <main class="wrap">
+    <section aria-labelledby="features">
+      <h2 id="features">できること</h2>
+      <dl>
+        <dt>会話と履歴</dt>
+        <dd>IDEのビューから会話を続け、作業中の進捗や過去のスレッドを確認できます。</dd>
+        <dt>変更の確認</dt>
+        <dd>変更されたファイルを一覧し、Eclipse IDEの比較エディターで差分を確認できます。</dd>
+        <dt>作業範囲の設定</dt>
+        <dd>対象とするプロジェクトを選び、実行の承認をビュー内で管理できます。</dd>
+      </dl>
+    </section>
+    <section aria-labelledby="requirements">
+      <h2 id="requirements">動作環境</h2>
+      <p>Eclipse IDE、Java 21以上、OpenAI Codex CLIが必要です。MC-ChappyはCLIに接続するクライアントで、CLI本体やサービス利用権は付属しません。</p>
+      <p>MC-Chappyはアップデイティット株式会社（update it, Inc.）が開発しています。OpenAIまたはEclipse Foundationの公式製品ではありません。</p>
+    </section>
+    <section aria-labelledby="preview">
+      <h2 id="preview">開発版（評価用）</h2>
+      <p>現在の開発版は 1.0.0-dev001 です。Eclipse IDEの「ヘルプ → 新規ソフトウェアのインストール → 追加」で、次のURLを「ロケーション」に登録します。</p>
+      <code class="repo-url">https://updateit-co-jp.github.io/editroom-mc-chappy/updates/preview/</code>
+      <p>「EDITROOM-mc-chappy」を選んでインストールし、Eclipse IDEを再起動します。フォントは任意です。旧「Codex for Eclipse」を導入している場合は、先にアンインストールしてください。</p>
+      <p><a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/tag/v1.0.0-dev001">ZIPとリリースノート</a> / <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/blob/main/docs/install.md">導入手順の詳細</a></p>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <p class="editroom-signature">
+        <span class="editroom-signature__mark"><img src="assets/editroom.svg" alt="EDITROOM" width="112" height="29"></span>
+        <span>by update it, Inc.</span>
+      </p>
+      <nav aria-labelledby="editroom-group">
+        <p class="notice" id="editroom-group">update it, Inc. がメンテナンスするOSS</p>
+        <ul class="group">
+          <li><a href="https://updateit-co-jp.github.io/editroom-subclipse/">udi-subclipse</a></li>
+          <li><a href="https://updateit-co-jp.github.io/editroom-tracmoon/">trac moon</a></li>
+        </ul>
+      </nav>
+      <p><a href="https://www.updateit.co.jp/">アップデイティット株式会社（update it, Inc.）</a></p>
+      <p class="notice">CodexはOpenAIの商標です。EclipseはEclipse Foundation AISBLの商標です。</p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,70 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f9f6ee;
+  --ink: #201b16;
+  --muted: #5c4a40;
+  --rule: #ded3c8;
+  --accent: #9a360d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #201a16;
+    --ink: #faf2e8;
+    --muted: #d5c4b5;
+    --rule: #534438;
+    --accent: #ffb083;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--bg);
+  font: 1rem/1.75 system-ui, sans-serif;
+}
+.wrap { width: min(100% - 2.5rem, 47rem); margin-inline: auto; }
+header { padding-block: clamp(2.75rem, 9vw, 6rem) 2rem; }
+h1 { margin: .2rem 0; font-size: clamp(2.7rem, 10vw, 5rem); line-height: 1.1; }
+h2 { margin: 0 0 .65rem; font-size: 1.5rem; }
+section { border-top: 1px solid var(--rule); padding-block: 1.5rem; }
+.series { color: var(--accent); font-weight: 700; letter-spacing: .04em; }
+.intro { font-size: clamp(1.15rem, 4vw, 1.5rem); }
+.status, .notice { color: var(--muted); }
+dt { margin-top: 1rem; font-weight: 700; }
+dd { margin-left: 0; }
+footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 2.25rem; }
+a { color: var(--accent); }
+
+/* The supplied SVG follows the page color scheme. */
+.editroom-signature {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .55rem;
+  margin: 0 0 .5rem;
+  font-size: .83rem;
+  line-height: 1.35;
+}
+.editroom-signature__mark {
+  display: inline-flex;
+}
+.editroom-signature__mark img {
+  display: block;
+  width: 7rem;
+  height: auto;
+}
+
+.repo-url {
+  display: block;
+  padding: .7rem .85rem;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--rule);
+}
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}

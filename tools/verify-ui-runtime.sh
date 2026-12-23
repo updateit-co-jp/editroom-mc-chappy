@@ -161,6 +161,9 @@ javac --release 21 -encoding UTF-8 -Xlint:all -Werror \
   "$ROOT/plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/TurnLatencyTracker.java" \
   "$ROOT/plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/TurnActivityTracker.java" \
   "$ROOT/plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/TurnTimingStore.java" \
+  "$ROOT/plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/ThreadPropertyFile.java" \
+  "$ROOT/plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/WorkingProjectNames.java" \
+  "$ROOT/plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/ThreadProjectStore.java" \
   "$ROOT/plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/ThreadSettingsStore.java" \
   "$ROOT/plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/MultipleChildThreadStore.java" \
   "$ROOT/plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/TeamTurnLink.java" \

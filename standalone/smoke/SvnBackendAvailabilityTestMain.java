@@ -106,6 +106,7 @@ public final class SvnBackendAvailabilityTestMain {
             require(adapter.cancelled.get() == 1, "native operation not cancelled");
         }
         checkDirectories(context);
+        checkUncommitted(context);
         checkEditroomSubclipse(resolved, context);
         checkCommitResultAfterBundleRemoval(runtime, context);
         plugin.stop(runtime.getBundleContext());
@@ -155,6 +156,52 @@ public final class SvnBackendAvailabilityTestMain {
             }
         }
         System.out.println("PASS SVN directory diff, status, info and list with the adapter's real node kind");
+    }
+    /** Added, copied and replaced items, with the answers recorded from the real JavaHL adapter. */
+    private static void checkUncommitted(SvnExecutionContext context) throws Exception {
+        JhlClientAdapter adapter = new JhlClientAdapter(); SVNProviderPlugin.client = adapter;
+        Path workspace = java.nio.file.Files.createTempDirectory("subclipse-added-test-").toRealPath();
+        try {
+            java.nio.file.Files.createDirectory(workspace.resolve(".svn"));
+            Path folder = java.nio.file.Files.createDirectory(workspace.resolve("copied folder"));
+            Path added = java.nio.file.Files.writeString(workspace.resolve("added.txt"), "new\n");
+            Path copied = java.nio.file.Files.writeString(workspace.resolve("copied.txt"), "new\n");
+            Path replaced = java.nio.file.Files.writeString(workspace.resolve("replaced.txt"), "new\n");
+            Path child = java.nio.file.Files.writeString(folder.resolve("child.txt"), "new\n");
+            adapter.schedules = Map.of(added.toFile(), "add", copied.toFile(), "add", replaced.toFile(), "replace", folder.toFile(), "add");
+            adapter.copySources = Map.of(copied.toFile(), "file:///repo/trunk/source.txt", folder.toFile(), "file:///repo/trunk/source%20folder");
+            adapter.changed = List.of(folder.toFile(), child.toFile(), added.toFile(), copied.toFile(), replaced.toFile());
+
+            var info = ((SvnResult.InfoResult) run("info", Map.of("path", added.toString()), added, context));
+            Long revision = info.entries().getFirst().revision();
+            require(revision == null && info.entries().getFirst().workingCopyRoot().equals(workspace.toString()),
+                    "an added file has an identity but no revision: " + info);
+            require(SvnResultFormatter.format(info).contains(" | not committed | file"), "text for a missing revision: " + SvnResultFormatter.format(info));
+
+            String addedPatch = directoryDiff(added, context), replacedPatch = directoryDiff(replaced, context);
+            require(addedPatch.contains("@@ -0,0 +1,1 @@\n+new\n") && addedPatch.contains("Added: test:property"), "added file diff: " + addedPatch);
+            require(replacedPatch.startsWith("Replaced; ") && replacedPatch.contains("+new\n"), "replaced file diff: " + replacedPatch);
+            require(directoryDiff(copied, context).contains("-content of file:///repo/trunk/source.txt@4\n+new\n"),
+                    "a copied file is compared with its source: " + directoryDiff(copied, context));
+            require(directoryDiff(child, context).contains("-content of file:///repo/trunk/source%20folder/child.txt@4\n+new\n"),
+                    "a file in a copied folder is compared with its source: " + directoryDiff(child, context));
+            String all = directoryDiff(workspace, context);
+            for (Path file : List.of(added, copied, replaced, child)) require(all.contains("--- " + file + "\n"), "directory diff must contain " + file);
+
+            var scope = new jp.updateit.editroom.mcchappy.core.ProjectScope(workspace,
+                    List.of(new jp.updateit.editroom.mcchappy.core.ProjectScope.ProjectRoot("P", workspace)), true);
+            SvnCommitGuard.validate(scope, List.of(added), (request, c) -> SvnBackendSupport.execute("subclipse", request, c), context);
+
+            require(((SvnResult.DiffResult) run("diff", Map.of("path", added.toString(), "url", "^/trunk/a.txt", "change", 7), added, context))
+                    .unifiedDiff().contains("+after"), "an added file can still locate its repository");
+            try { run("info", Map.of("path", added.toString(), "revision", "BASE"), added, context); throw new AssertionError("BASE of an added file"); }
+            catch (SvnToolException expected) { require(expected.getMessage().contains("not been committed"), "clear reason: " + expected.getMessage()); }
+        } finally {
+            try (var paths = java.nio.file.Files.walk(workspace)) {
+                for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) java.nio.file.Files.deleteIfExists(p);
+            }
+        }
+        System.out.println("PASS SVN info, diff and commit check of added, copied and replaced items");
     }
     private static String directoryDiff(Path target, SvnExecutionContext context) throws Exception {
         return ((SvnResult.DiffResult) run("diff", Map.of("path", target.toString()), target, context)).unifiedDiff();
@@ -244,12 +291,25 @@ public final class SvnBackendAvailabilityTestMain {
         @Override public Date getDate() { return Date.from(Instant.EPOCH); }
         @Override public String getMessage() { return "message"; }
     }
-    public static final class Revision { public long getNumber() { return 7; } }
+    public static final class Revision {
+        private final long number; Revision() { this(7); } Revision(long number) { this.number = number; }
+        public long getNumber() { return number; }
+    }
     public static final class JhlClientAdapter {
         final AtomicInteger calls = new AtomicInteger(), cancelled = new AtomicInteger(), commits = new AtomicInteger();
         Runnable onCommit;
         /** Rows of a directory status and list; null keeps the single-file fixture. */
         List<java.io.File> changed, deleted = List.of(); List<DirectoryEntry> listed;
+        Map<java.io.File, String> schedules = Map.of(), copySources = Map.of();
+        private boolean insideCopy(java.io.File file) {
+            for (java.io.File at = file; at != null; at = at.getParentFile()) if (copySources.containsKey(at)) return true;
+            return false;
+        }
+        private Info localInfo(java.io.File file) { return new Info(file, schedules.getOrDefault(file, "normal"), copySources.get(file)); }
+        private Status localStatus(java.io.File file) {
+            String schedule = schedules.get(file);
+            return new Status(file, schedule == null ? file.exists() ? "modified" : "deleted" : schedule.equals("add") ? "added" : "replaced", insideCopy(file));
+        }
         public long commit(java.io.File[] files, String message, boolean recurse) {
             commits.incrementAndGet();
             require(files.length == 1 && files[0].getName().equals("a.txt") && message.equals("fixture commit") && !recurse,
@@ -265,6 +325,7 @@ public final class SvnBackendAvailabilityTestMain {
         }
         public java.io.InputStream getContent(SVNUrl url, Object revision, Object peg) {
             lastUrl = url.toString(); lastPeg = peg.toString();
+            if (lastUrl.contains("/source")) return new java.io.ByteArrayInputStream(("content of " + lastUrl + "@" + ((Revision) peg).getNumber() + "\n").getBytes(StandardCharsets.UTF_8));
             return new java.io.ByteArrayInputStream((revision.toString().equals("7") ? "after\n" : "before\n").getBytes(StandardCharsets.UTF_8));
         }
         public Info getInfo(SVNUrl url, Object revision, Object peg) { return new Info(null, url.toString()); }
@@ -283,13 +344,21 @@ public final class SvnBackendAvailabilityTestMain {
             return new LogRow[] {new Entry()};
         }
         public void cancelOperation() { cancelled.incrementAndGet(); stopped.countDown(); }
-        public java.io.InputStream getContent(java.io.File file, Object revision) { return new java.io.ByteArrayInputStream("old\n".getBytes(StandardCharsets.UTF_8)); }
-        public Info getInfo(java.io.File file) { return new Info(file); }
-        public Info[] getInfo(java.io.File file, boolean descend) { return new Info[] {new Info(file)}; }
+        public java.io.InputStream getContent(java.io.File file, Object revision) throws java.io.IOException {
+            if ("replace".equals(schedules.get(file))) throw new java.io.IOException("has no pristine version until it is committed");
+            if (schedules.containsKey(file)) return java.io.InputStream.nullInputStream();
+            return new java.io.ByteArrayInputStream("old\n".getBytes(StandardCharsets.UTF_8));
+        }
+        /** Unlike the overload below this one asks the repository. */
+        public Info getInfo(java.io.File file) throws java.io.IOException {
+            if (schedules.containsKey(file) || insideCopy(file)) throw new java.io.IOException("Bogus revision information given");
+            return localInfo(file);
+        }
+        public Info[] getInfo(java.io.File file, boolean descend) { return new Info[] {localInfo(file)}; }
         public Status[] getStatus(java.io.File file, boolean descend, boolean verbose, boolean updates, boolean ignoreExternals, boolean noIgnore, Object callback) {
             if (!ignoreExternals) throw new AssertionError("externals were not excluded");
-            if (verbose && deleted.contains(file)) return deleted.stream().map(Status::new).toArray(Status[]::new);
-            return changed == null ? new Status[] {new Status(file)} : changed.stream().map(Status::new).toArray(Status[]::new);
+            if (verbose && deleted.contains(file)) return deleted.stream().map(this::localStatus).toArray(Status[]::new);
+            return changed == null || file.isFile() ? new Status[] {localStatus(file)} : changed.stream().map(this::localStatus).toArray(Status[]::new);
         }
         public DirectoryEntry[] getList(java.io.File file, Object revision, Object peg, boolean recurse) {
             return listed == null ? new DirectoryEntry[] {new DirectoryEntry()} : listed.toArray(DirectoryEntry[]::new);
@@ -304,17 +373,24 @@ public final class SvnBackendAvailabilityTestMain {
     }
     public static final class Info {
         private final java.io.File file; private final String url;
+        private String schedule = "normal", copySource;
+        Info(java.io.File file, String schedule, String copySource) { this(file); this.schedule = schedule; this.copySource = copySource; }
+        public String getSchedule() { return schedule; }
+        public SVNUrl getCopyUrl() { return copySource == null ? null : new SVNUrl(copySource); }
+        public Revision getCopyRev() { return copySource == null ? null : new Revision(4); }
+        private Revision committed() { return schedule.equals("normal") || copySource != null ? new Revision() : null; }
         Info(java.io.File file) { this(file, !file.getName().endsWith(".txt") ? "file:///repo/branches/V2" : "file:///repo/branches/V2/a.txt"); }
         Info(java.io.File file, String url) { this.file = file; this.url = url; }
         public java.io.File getFile() { return file; } public String getUrl() { return url; }
         public String getUrlString() { return getUrl(); } public String getRepository() { return "file:///repo"; }
         public String getUuid() { return "uuid"; } public String getNodeKind() { return url.endsWith(".txt") ? "file" : "directory"; }
-        public Revision getRevision() { return new Revision(); } public Revision getLastChangedRevision() { return new Revision(); }
+        public Revision getRevision() { return committed(); } public Revision getLastChangedRevision() { return committed(); }
         public String getLastCommitAuthor() { return "user"; } public Date getLastChangedDate() { return Date.from(Instant.EPOCH); }
     }
     public static final class Status {
-        private final java.io.File file; Status(java.io.File file) { this.file = file; }
-        public java.io.File getFile() { return file; } public String getTextStatus() { return file.exists() ? "modified" : "deleted"; }
+        private final java.io.File file; private final String text; private final boolean copied;
+        Status(java.io.File file, String text, boolean copied) { this.file = file; this.text = text; this.copied = copied; }
+        public java.io.File getFile() { return file; } public String getTextStatus() { return text; } public boolean isCopied() { return copied; }
         public String getPropStatus() { return "normal"; } public String getRepositoryTextStatus() { return "none"; }
         public String getNodeKind() { return file.getName().endsWith(".txt") ? "file" : "directory"; } public Revision getRevision() { return new Revision(); }
         public boolean isWcLocked() { return false; } public boolean isSwitched() { return false; }

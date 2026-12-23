@@ -16,6 +16,7 @@ public final class SvnCliBackendTestMain {
         SvnCliBackend backend = new SvnCliBackend(null);
         var context = new SvnExecutionContext(() -> false, Instant.now().plusSeconds(30),
                 (server, realm) -> { throw new SvnToolException("Unexpected authentication"); }, p -> StandardCharsets.UTF_8);
+        if (args.length > 2) { checkUncommitted(backend, wc, context); return; }
         for (SvnOperation operation : SvnOperation.values()) {
             if (!operation.readOnly()) continue;
             Path target = operation == SvnOperation.LIST ? wc : file;
@@ -57,6 +58,30 @@ public final class SvnCliBackendTestMain {
                     && !expected.getCause().getMessage().contains("credentials"), "warning reason and redaction");
         }
         System.out.println("REAL SVN PRODUCT BACKEND: NINE READ RESULTS / EMPTY DIFF AND LOG / WARNING REJECTION PASSED");
+    }
+    /** svn info gives a sentence instead of a revision for items that have never been committed. */
+    private static void checkUncommitted(SvnCliBackend backend, Path wc, SvnExecutionContext context) throws Exception {
+        Path added = wc.resolve("追加 a@b.txt");
+        for (var expected : Map.of(added, "", wc.resolve("replaced.txt"), "", wc.resolve("copied.txt"), "1").entrySet()) {
+            Path file = expected.getKey();
+            var info = (SvnResult.InfoResult) run(backend, "info", Map.of("path", file.toString()), file, context);
+            Long revision = info.entries().getFirst().revision();
+            require(expected.getValue().equals(revision == null ? "" : revision.toString()), "revision of " + file + ": " + revision);
+        }
+        var status = (SvnResult.StatusResult) run(backend, "status", Map.of("path", wc.toString()), wc, context);
+        require(status.entries().size() == 3, "status of uncommitted items: " + status);
+        var diff = (SvnResult.DiffResult) run(backend, "diff", Map.of("path", added.toString()), added, context);
+        require(diff.unifiedDiff().contains("+added"), "diff of an added file: " + diff.unifiedDiff());
+        var scope = new jp.updateit.editroom.mcchappy.core.ProjectScope(wc,
+                List.of(new jp.updateit.editroom.mcchappy.core.ProjectScope.ProjectRoot("P", wc)), true);
+        SvnCommitGuard.validate(scope, List.of(added), backend::execute, context);
+        var commit = new SvnResolvedRequest(SvnRequestParser.parse("commit",
+                Map.of("paths", List.of(added.toString()), "message", "commit an added file")), null, List.of(added));
+        require(backend.execute(commit, context) instanceof SvnResult.CommitResult result && result.revision() == 2, "commit of an added file");
+        System.out.println("REAL SVN PRODUCT BACKEND: ADDED / COPIED / REPLACED ITEMS PASSED");
+    }
+    private static SvnResult run(SvnCliBackend backend, String operation, Map<String, Object> input, Path target, SvnExecutionContext context) throws Exception {
+        return backend.execute(new SvnResolvedRequest(SvnRequestParser.parse(operation, input), target, List.of()), context);
     }
     private static void require(boolean value, String message) { if (!value) throw new AssertionError(message); }
 }

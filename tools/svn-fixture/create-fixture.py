@@ -62,5 +62,27 @@ def create_branches(root):
     run(svn, 'commit', '-m', 'rename trunk file at r4', str(trunk))
     return {'svn': svn, 'repository': str(repo), 'workingCopy': str(branch), 'seed': str(seed)}
 
+def create_added(root):
+    """A working copy with a file, a copy and a replacement that are not committed yet."""
+    svn, admin = shutil.which('svn'), shutil.which('svnadmin')
+    root = pathlib.Path(root).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    repo, wc = root / 'repo', root / 'wc'
+    def run(*args):
+        subprocess.run(args, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    run(admin, 'create', str(repo))
+    run(svn, 'checkout', repo.as_uri(), str(wc))
+    for name in ('source.txt', 'replaced.txt'):
+        (wc / name).write_text('committed\n', encoding='utf-8')
+        run(svn, 'add', str(wc / name))
+    run(svn, 'commit', '-m', 'fixture initial revision', str(wc))
+    (wc / '追加 a@b.txt').write_text('added\n', encoding='utf-8')
+    run(svn, 'add', '--', str(wc / '追加 a@b.txt') + '@')
+    run(svn, 'copy', str(wc / 'source.txt'), str(wc / 'copied.txt'))
+    run(svn, 'delete', str(wc / 'replaced.txt'))
+    (wc / 'replaced.txt').write_text('new\n', encoding='utf-8')
+    run(svn, 'add', str(wc / 'replaced.txt'))
+    return {'svn': svn, 'repository': str(repo), 'workingCopy': str(wc)}
+
 if __name__ == '__main__':
     print(json.dumps(create(sys.argv[1]), ensure_ascii=False))

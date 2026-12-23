@@ -66,6 +66,11 @@ final class SvnCliRuntime {
     for label, old, new in zip(('revision', 'tree', 'content', 'property', 'status'), before, after):
         if old != new:
             raise AssertionError(f'Read operations changed {label}: before={old!r}, after={new!r}')
+    added = fixture.create_added(pathlib.Path(temp) / 'added-fixture')
+    subprocess.run(['java', '-cp', os.pathsep.join((str(backend_classes), str(classes))),
+                    'jp.updateit.editroom.mcchappy.svn.cli.SvnCliBackendTestMain', added['svn'], added['workingCopy'], 'added'], check=True)
+    if subprocess.check_output(['svnlook', 'cat', added['repository'], '追加 a@b.txt']) != b'added\n':
+        raise AssertionError('The added file was not committed')
     branches = fixture.create_branches(pathlib.Path(temp) / 'branches-fixture')
     def branch_snapshot():
         import xml.etree.ElementTree as ET

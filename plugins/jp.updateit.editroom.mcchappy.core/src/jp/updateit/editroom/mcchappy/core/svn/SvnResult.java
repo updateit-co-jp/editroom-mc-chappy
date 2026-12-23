@@ -12,7 +12,7 @@ public sealed interface SvnResult {
     record SummaryItem(char kind, boolean propertiesChanged, String path) { }
     record TextResult(String text, boolean binary) implements SvnResult { } // cat / propget
     record InfoResult(List<InfoEntry> entries) implements SvnResult { }
-    record InfoEntry(String path, String url, String repositoryRoot, String repositoryUuid, long revision,
+    record InfoEntry(String path, String url, String repositoryRoot, String repositoryUuid, Long revision, // null: not committed yet
                      String nodeKind, Long lastChangedRevision, String lastChangedAuthor, Instant lastChangedDate,
                      String workingCopyRoot) { }
     record StatusResult(List<StatusEntry> entries) implements SvnResult { }

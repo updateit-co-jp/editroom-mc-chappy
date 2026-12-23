@@ -56,16 +56,19 @@ cat > "$STUBS/org/eclipse/core/runtime/jobs/Job.java" <<'JAVA'
 package org.eclipse.core.runtime.jobs; public abstract class Job { protected Job(String name) { } protected abstract org.eclipse.core.runtime.IStatus run(org.eclipse.core.runtime.IProgressMonitor monitor); public void setSystem(boolean value) { } public void schedule() { } }
 JAVA
 cat > "$STUBS/org/eclipse/core/resources/IResource.java" <<'JAVA'
-package org.eclipse.core.resources; public interface IResource { int DEPTH_INFINITE = 2; int DEPTH_ZERO = 0; void refreshLocal(int depth, org.eclipse.core.runtime.IProgressMonitor monitor) throws Exception; org.eclipse.core.runtime.IPath getFullPath(); }
+package org.eclipse.core.resources; public interface IResource { default boolean exists() { return true; } default IContainer getParent() { return null; } int DEPTH_INFINITE = 2; int DEPTH_ZERO = 0; default void refreshLocal(int depth, org.eclipse.core.runtime.IProgressMonitor monitor) throws Exception { } default org.eclipse.core.runtime.IPath getFullPath() { return null; } }
+JAVA
+cat > "$STUBS/org/eclipse/core/resources/IContainer.java" <<'JAVA'
+package org.eclipse.core.resources; public interface IContainer extends IResource { default String getDefaultCharset(boolean implicit) throws Exception { return null; } }
 JAVA
 cat > "$STUBS/org/eclipse/core/resources/IFile.java" <<'JAVA'
 package org.eclipse.core.resources; public interface IFile extends IResource { boolean exists(); String getCharset(boolean checkImplicit) throws Exception; org.eclipse.core.runtime.IPath getLocation(); }
 JAVA
 cat > "$STUBS/org/eclipse/core/resources/IProject.java" <<'JAVA'
-package org.eclipse.core.resources; public interface IProject extends IResource { org.eclipse.core.runtime.IPath getLocation(); default String getDefaultCharset(boolean checkImplicit) throws Exception { return "UTF-8"; } }
+package org.eclipse.core.resources; public interface IProject extends IContainer { org.eclipse.core.runtime.IPath getLocation(); default String getDefaultCharset(boolean checkImplicit) throws Exception { return "UTF-8"; } }
 JAVA
 cat > "$STUBS/org/eclipse/core/resources/IWorkspaceRoot.java" <<'JAVA'
-package org.eclipse.core.resources; public interface IWorkspaceRoot { IFile[] findFilesForLocationURI(java.net.URI location); IFile getFileForLocation(org.eclipse.core.runtime.IPath location); IProject[] getProjects(); }
+package org.eclipse.core.resources; public interface IWorkspaceRoot extends IContainer { IFile[] findFilesForLocationURI(java.net.URI location); IFile getFileForLocation(org.eclipse.core.runtime.IPath location); IProject[] getProjects(); }
 JAVA
 cat > "$STUBS/org/eclipse/core/resources/IWorkspace.java" <<'JAVA'
 package org.eclipse.core.resources; public interface IWorkspace { IWorkspaceRoot getRoot(); }
@@ -140,7 +143,7 @@ javac --release 21 -encoding UTF-8 -Xlint:all -Werror -d "$CLASSES" \
 
 echo "FILE CHANGE REVIEW STATIC COMPILE PASSED"
 
-javac --release 21 -encoding UTF-8 -Xlint:all -Werror -cp "$CLASSES" -d "$CLASSES" \
+javac --release 21 -encoding UTF-8 -Xlint:all -Werror -cp "$CLASSES" -sourcepath "$ROOT/plugins/jp.updateit.editroom.mcchappy.core/src" -d "$CLASSES" \
   "$ROOT/standalone/smoke/FileChangeSupportTestMain.java" \
   "$ROOT/standalone/smoke/FileChangeHistoryTestMain.java" \
   "$ROOT/standalone/smoke/TurnChangeHistoryTestMain.java"

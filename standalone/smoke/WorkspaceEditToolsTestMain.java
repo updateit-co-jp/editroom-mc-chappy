@@ -83,10 +83,68 @@ public final class WorkspaceEditToolsTestMain {
                 && Files.readString(locked).equals("a\n"), "non-selected projects must not be writable");
         require(!success(edit(scope, "../outside.txt", edit("a", "b"), null)), "outside paths must be refused");
 
+        checkDefaultHints(scope, project);
+        checkEncodingAmbiguity(scope, project);
         checkOutsideChanges(scope, project);
         checkRemovedAlias(scope, project);
         checkConcurrentEdits(scope, project);
         System.out.println("WORKSPACE EDIT TOOLS TEST PASSED");
+    }
+
+    private static void checkDefaultHints(ProjectScope scope, Path project) throws Exception {
+        // A content-type/workspace default is not an explicit project/file setting.
+        for (var pair : List.of(List.of(StandardCharsets.UTF_8, StandardCharsets.ISO_8859_1),
+                List.of(MS932, StandardCharsets.UTF_8), List.of(StandardCharsets.UTF_8, MS932))) {
+            Charset actual = pair.get(0), hint = pair.get(1);
+            Path file = project.resolve("implicit.txt");
+            Files.write(file, "日本語=A".getBytes(actual));
+            var read = WorkspaceReadTools.execute(scope, "read_file", Map.of("path", "project/implicit.txt"),
+                    p -> hint, (p, bytes) -> null);
+            require(success(read) && text(read).contains("日本語=A"), "wrong text with implicit " + hint);
+            var edited = WorkspaceEditTools.execute(scope, "edit_file", Map.of("path", "project/implicit.txt",
+                    "edits", List.of(edit("A", "追加"))), p -> hint, (p, bytes) -> null);
+            require(success(edited) && Arrays.equals(Files.readAllBytes(file), "日本語=追加".getBytes(actual)),
+                    "implicit " + hint + " must not convert a " + actual + " file");
+        }
+    }
+
+    private static void checkEncodingAmbiguity(ProjectScope scope, Path project) throws Exception {
+        String path = "project/names.txt";
+        Path file = project.resolve("names.txt");
+        var hex = java.util.HexFormat.of();
+        byte[] original = "label=名\nx=TODO\n".getBytes(EUC_JP);
+        require(hex.formatHex(original).equals("6c6162656c3dccbe0a783d544f444f0a"), "exact two-line EUC-JP fixture");
+        Files.write(file, original);
+        var read = WorkspaceReadTools.execute(scope, "read_file", Map.of("path", path), null, (p, bytes) -> EUC_JP);
+        require(success(read) && text(read).contains("label=名") && text(read).contains("encoding: EUC-JP"),
+                "EUC-JP 名 is also a valid but different UTF-8 character: " + text(read));
+        require(success(explicitEdit(scope, path, edit("TODO", "日本語"), p -> EUC_JP))
+                && hex.formatHex(Files.readAllBytes(file)).equals("6c6162656c3dccbe0a783dc6fccbdcb8ec0a"),
+                "explicit EUC-JP must win for reads and edits");
+
+        original = hex.parseHex("ed403d410a");
+        Files.write(file, original);
+        require(success(explicitEdit(scope, path, edit("A", "A"), p -> MS932))
+                && Arrays.equals(Files.readAllBytes(file), original), "no-op must preserve ED40, not rewrite FA5C");
+        require(success(explicitEdit(scope, path, edit("纊=A", "纊=B"), p -> MS932))
+                && Arrays.equals(Files.readAllBytes(file), hex.parseHex("ed403d420a")),
+                "an unchanged noncanonical prefix inside the matched text must be preserved");
+        original = hex.parseHex("41ed4041");
+        Files.write(file, original);
+        var ambiguous = explicitEdit(scope, path, Map.of("oldText", "A", "newText", "B", "replaceAll", true), p -> MS932);
+        require(!success(ambiguous) && Arrays.equals(Files.readAllBytes(file), original),
+                "refuse rather than normalize an unedited alias between separate replacements");
+
+        original = hex.parseHex("93fa0a"); // valid Windows-31J, invalid UTF-8
+        Files.write(file, original);
+        require(!success(explicitEdit(scope, path, edit("日", "月"), p -> StandardCharsets.UTF_8))
+                && Arrays.equals(original, Files.readAllBytes(file)), "never guess past malformed configured UTF-8");
+        require(!success(WorkspaceReadTools.execute(scope, "read_file", Map.of("path", path),
+                null, (p, bytes) -> StandardCharsets.UTF_8)), "don't report a successful read in a different charset");
+        original = hex.parseHex("efbbbf544f444f");
+        Files.write(file, original);
+        require(!success(explicitEdit(scope, path, edit("TODO", "済"), p -> EUC_JP))
+                && Arrays.equals(original, Files.readAllBytes(file)), "a conflicting BOM must not override the charset");
     }
 
     /** The charset callback runs after the file was read, which makes an outside change deterministic. */
@@ -197,6 +255,12 @@ public final class WorkspaceEditToolsTestMain {
             java.util.function.Function<Path, Charset> charset) {
         return WorkspaceEditTools.execute(scope, WorkspaceEditTools.EDIT_FILE,
                 Map.of("path", path, "edits", List.of(edit)), charset);
+    }
+
+    private static Map<String, Object> explicitEdit(ProjectScope scope, String path, Map<String, Object> edit,
+            java.util.function.Function<Path, Charset> charset) {
+        return WorkspaceEditTools.execute(scope, WorkspaceEditTools.EDIT_FILE,
+                Map.of("path", path, "edits", List.of(edit)), null, (p, bytes) -> charset.apply(p));
     }
 
     private static boolean success(Map<String, Object> result) {

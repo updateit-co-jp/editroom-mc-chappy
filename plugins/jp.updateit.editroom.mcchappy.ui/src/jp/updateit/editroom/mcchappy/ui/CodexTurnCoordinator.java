@@ -1326,7 +1326,7 @@ final class CodexTurnCoordinator implements AutoCloseable {
                 String tool = JsonValues.string(request.params().get("tool"));
                 Map<String, Object> args = JsonValues.object(request.params().get("arguments"));
                 return CompletableFuture.supplyAsync(() -> WorkspaceReadTools.execute(
-                        run.submission.scope(), tool, args, FileChangeSupport::workspaceCharset));
+                        run.submission.scope(), tool, args, FileChangeSupport::workspaceCharset, FileChangeSupport::explicitWorkspaceCharset));
             }
             if (WorkspaceEditTools.handles(request)) {
                 Map<String, Object> outOfScope = teams.editGuard(run, request);
@@ -1334,7 +1334,7 @@ final class CodexTurnCoordinator implements AutoCloseable {
                 String tool = JsonValues.string(request.params().get("tool"));
                 Map<String, Object> args = JsonValues.object(request.params().get("arguments"));
                 return CompletableFuture.supplyAsync(() -> WorkspaceEditTools.execute(
-                        run.submission.scope(), tool, args, FileChangeSupport::workspaceCharset));
+                        run.submission.scope(), tool, args, FileChangeSupport::workspaceCharset, FileChangeSupport::explicitWorkspaceCharset));
             }
             if (request != null && (RequestUserInputSupport.handles(request.method())
                     || "item/commandExecution/requestApproval".equals(request.method())

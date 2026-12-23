@@ -109,6 +109,12 @@ public final class WorkspaceReadTools {
      */
     public static Map<String, Object> execute(ProjectScope scope, String tool, Map<String, Object> arguments,
             java.util.function.Function<Path, java.nio.charset.Charset> eclipseCharset) {
+        return execute(scope, tool, arguments, eclipseCharset, null);
+    }
+
+    public static Map<String, Object> execute(ProjectScope scope, String tool, Map<String, Object> arguments,
+            java.util.function.Function<Path, java.nio.charset.Charset> defaultCharset,
+            java.util.function.BiFunction<Path, byte[], java.nio.charset.Charset> explicitCharset) {
         if (scope == null || scope.workspaceRoot() == null) {
             return failure("Eclipse workspace root is not available");
         }
@@ -124,7 +130,7 @@ public final class WorkspaceReadTools {
             return switch (tool) {
             case "list_files" -> listFiles(scope, path, args);
             case "search_text" -> searchText(scope, path, args);
-            case "read_file" -> readFile(scope, path, args, eclipseCharset(eclipseCharset, path));
+            case "read_file" -> readFile(scope, path, args, explicitCharset, defaultCharset);
             default -> failure("Unsupported workspace read tool");
             };
         } catch (IOException | RuntimeException error) {
@@ -297,7 +303,8 @@ public final class WorkspaceReadTools {
     }
 
     private static Map<String, Object> readFile(ProjectScope scope, Path path, Map<String, Object> args,
-            java.nio.charset.Charset eclipseCharset)
+            java.util.function.BiFunction<Path, byte[], java.nio.charset.Charset> explicitResolver,
+            java.util.function.Function<Path, java.nio.charset.Charset> hintResolver)
             throws IOException {
         if (!Files.isRegularFile(path) || !scope.allowsWorkspaceRead(path)) {
             return failure("File is missing or not within the read-only workspace scope: " + path);
@@ -305,7 +312,7 @@ public final class WorkspaceReadTools {
         if (Files.size(path) > MAX_FILE_BYTES) {
             return failure("File exceeds 1 MiB; narrow the request or use text search");
         }
-        DecodedText decoded = decodeText(path, eclipseCharset);
+        DecodedText decoded = decodeText(path, explicitResolver, hintResolver);
         if (decoded == null) {
             return failure("Not a supported text file: " + path);
         }
@@ -337,11 +344,12 @@ public final class WorkspaceReadTools {
     }
 
     private static String readText(Path file) throws IOException {
-        DecodedText decoded = decodeText(file, null);
+        DecodedText decoded = decodeText(file, null, null);
         return decoded == null ? null : decoded.text();
     }
 
-    private static DecodedText decodeText(Path file, java.nio.charset.Charset eclipseCharset) throws IOException {
+    private static DecodedText decodeText(Path file, java.util.function.BiFunction<Path, byte[], java.nio.charset.Charset> explicitResolver,
+            java.util.function.Function<Path, java.nio.charset.Charset> hintResolver) throws IOException {
         // Files.size() checked by the caller is only a snapshot. A source
         // modified concurrently (or a replaced file) can grow after that check.
         // Never read an unbounded replacement into memory before checking size.
@@ -357,11 +365,17 @@ public final class WorkspaceReadTools {
                 return null;
             }
         }
-        WorkspaceEditTools.Decoded strict = WorkspaceEditTools.decode(bytes, eclipseCharset);
+        var explicit = explicitResolver == null ? null : explicitResolver.apply(file, bytes);
+        var hint = explicit == null ? eclipseCharset(hintResolver, file) : null;
+        WorkspaceEditTools.Decoded strict = WorkspaceEditTools.decode(bytes, explicit, hint);
         if (strict != null) {
             return new DecodedText(strict.text(), strict.label());
         }
-        // Not strictly decodable in any supported encoding: keep it readable as MS932.
+        if (explicit != null) {
+            throw new IOException("Contents conflict with the Eclipse encoding " + explicit.displayName()
+                    + "; refusing to guess a different encoding.");
+        }
+        // With no Eclipse encoding, a lossy read is labelled and never used for editing.
         return new DecodedText(java.nio.charset.Charset.forName("windows-31j")
                 .decode(ByteBuffer.wrap(bytes)).toString(),
                 "MS932 (windows-31j) with undecodable bytes; edit_file refuses this file");

@@ -132,6 +132,19 @@ threads["thr_history_41"]["turns"] = [
 ]
 
 
+# Other mock consumers keep their existing pagination fixtures.
+archive_smoke_fixture = os.environ.get("MC_CHAPPY_ARCHIVE_SMOKE_FIXTURE")
+if archive_smoke_fixture:
+    thread = copy.deepcopy(threads["thr_items_only"])
+    thread.update(id=archive_smoke_fixture, cwd=os.getcwd(), turns=[{
+        "id": "smoke-turn", "status": "completed", "error": None, "items": [
+            {"type": "userMessage", "id": "q", "content": [{"type": "text", "text": "Smoke question"}]},
+            {"type": "agentMessage", "id": "a", "text": "Smoke answer"},
+        ],
+    }])
+    threads[archive_smoke_fixture] = thread
+
+
 def send(message):
     sys.stdout.write(json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n")
     sys.stdout.flush()
@@ -369,6 +382,8 @@ for raw in sys.stdin:
             if cwd_filter and thread.get("cwd") not in cwd_filter:
                 continue
             if bool(thread.get("archived", False)) != bool(params.get("archived", False)):
+                continue
+            if archive_smoke_fixture and not params.get("archived") and not thread.get("turns"):
                 continue
             summary = {k: v for k, v in thread.items() if k != "turns"}
             data.append(summary)

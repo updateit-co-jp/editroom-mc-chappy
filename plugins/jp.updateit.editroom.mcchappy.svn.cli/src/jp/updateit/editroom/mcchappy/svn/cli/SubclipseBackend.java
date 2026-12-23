@@ -157,7 +157,7 @@ public final class SubclipseBackend implements SvnBackend {
                 out.add(new StatusEntry(target.toPath().toString(), status(string(row, "getTextStatus")), status(string(row, "getPropStatus")),
                         (Boolean) call(row, "isWcLocked"), (Boolean) call(row, "isSwitched"),
                         (Boolean) call(row, "isFileExternal") || string(row, "getTextStatus").equals("external"),
-                        (Boolean) call(row, "hasTreeConflict"), status(string(row, "getRepositoryTextStatus")), revision(call(row, "getRevision"))));
+                        (Boolean) call(row, "hasTreeConflict"), remoteStatus(row, r.showUpdates()), revision(call(row, "getRevision"))));
             }
             return new StatusResult(List.copyOf(out));
         }
@@ -171,9 +171,15 @@ public final class SubclipseBackend implements SvnBackend {
                 return new InfoResult(List.of(info(row, file)));
             }
             List<InfoEntry> out = new ArrayList<>();
-            for (Object row : array(call(c.adapter, "getInfo", file, !depth.equals("empty")))) {
-                context.checkActive(); File target = (File) call(row, "getFile");
-                if (atDepth(file.toPath(), target.toPath(), depth, nodeKind(row).equals("dir"))) out.add(info(row, target));
+            Object[] rows = array(call(c.adapter, "getInfo", file, !depth.equals("empty")));
+            if (rows.length == 0) throw noWorkingInfo();
+            for (Object row : rows) {
+                context.checkActive();
+                // An unmanaged target has no kind. A tree conflict victim is reported as "none", as svn info does.
+                if (nodeKind(row) == null) throw noWorkingInfo();
+                File target = (File) call(row, "getFile");
+                if (target == null) throw noWorkingInfo();
+                if (atDepth(file.toPath(), target.toPath(), depth, "dir".equals(nodeKind(row)))) out.add(info(row, target));
             }
             return new InfoResult(List.copyOf(out));
         }
@@ -476,8 +482,16 @@ public final class SubclipseBackend implements SvnBackend {
     /** Reads the working copy only. getInfo(File) also asks the repository, which fails for an item that is not committed yet. */
     private static Object localInfo(Client c, File file) throws Exception {
         Object[] rows = array(call(c.adapter, "getInfo", file, false));
-        if (rows.length == 0) throw new SvnToolException("SVN returned no working-copy information for " + file);
+        if (rows.length == 0) throw noWorkingInfo();
+        requireWorkingNode(rows[0]);
         return rows[0];
+    }
+    private static SvnToolException noWorkingInfo() {
+        return new SvnToolException("No versioned working-copy node was found for the target. Check that the path is under SVN version control.");
+    }
+    private static void requireWorkingNode(Object row) throws Exception {
+        String kind = row == null ? null : nodeKind(row);
+        if (!"file".equals(kind) && !"dir".equals(kind)) throw noWorkingInfo();
     }
     private static InfoEntry info(Object row, File file) throws Exception {
         Path root = file.toPath().toAbsolutePath();
@@ -499,7 +513,14 @@ public final class SubclipseBackend implements SvnBackend {
         String kind = string(row, "getNodeKind");
         return "directory".equals(kind) ? "dir" : kind;
     }
-    private static String status(String value) { return value.equals("non-svn") ? "unversioned" : value; }
+    private static String status(String value) { return value == null || "non-svn".equals(value) ? "none" : value; }
+    private static String remoteStatus(Object row, boolean checked) throws Exception {
+        if (!checked) return null;
+        String text = status(string(row, "getRepositoryTextStatus"));
+        if (!"none".equals(text)) return text;
+        // svn status --xml omits repos-status when the server has no changes.
+        return "none".equals(status(string(row, "getRepositoryPropStatus"))) ? null : text;
+    }
     private static Long revision(Object revision) throws Exception { return revision == null ? null : number(revision); }
     private static long number(Object revision) throws Exception { return ((Number) call(revision, "getNumber")).longValue(); }
     private static Instant date(Object value) { return value == null ? null : ((Date) value).toInstant(); }

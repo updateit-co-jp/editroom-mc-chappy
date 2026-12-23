@@ -52,6 +52,21 @@ public final class SvnBackendAvailabilityTestMain {
                 if (result instanceof SvnResult.DiffResult diff) require(diff.unifiedDiff().contains("-old") && diff.unifiedDiff().contains("+new")
                         && diff.unifiedDiff().contains("Property changes on:"), "internal file/property diff");
             }
+            for (boolean checked : List.of(false, true)) {
+                var st = ((SvnResult.StatusResult) run("status", Map.of("path", target.toString(), "showUpdates", checked), target, context)).entries().getFirst();
+                require(st.itemStatus().equals("modified") && st.propertiesStatus().equals("none") && st.remoteStatus()==null,
+                        "absent property and remote status are not unversioned");
+            }
+            Path unknown = java.nio.file.Files.writeString(workspace.resolve("untracked.txt"),"local only");
+            var st = ((SvnResult.StatusResult) run("status",Map.of("path",unknown.toString()),unknown,context)).entries().getFirst();
+            require("unversioned".equals(st.itemStatus()),"retain the actual unversioned status of an unmanaged target");
+            for(String op : List.of("info","diff")) {
+                try { run(op, Map.of("path",unknown.toString()), unknown, context); throw new AssertionError(op+" accepted unmanaged file"); }
+                catch(SvnToolException expected) { require(expected.getMessage().contains("version control"), "unmanaged node misdiagnosed: "+expected); }
+            }
+            Path victim = workspace.resolve("victim.txt");
+            require("none".equals(((SvnResult.InfoResult) run("info", Map.of("path", victim.toString()), victim, context)).entries().getFirst().nodeKind()),
+                    "a tree conflict victim must not be reported as unmanaged");
             var summaryRequest = new SvnResolvedRequest(SvnRequestParser.parse("diff", Map.of("path", target.toString(), "summarize", true,
                     "revisionFrom", "1", "revisionTo", "2")), target, List.of());
             var summary = (SvnResult.SummaryResult) SvnBackendSupport.execute("subclipse", summaryRequest, context);
@@ -317,7 +332,7 @@ public final class SvnBackendAvailabilityTestMain {
         private Info localInfo(java.io.File file) { return new Info(file, schedules.getOrDefault(file, "normal"), copySources.get(file)); }
         private Status localStatus(java.io.File file) {
             String schedule = schedules.get(file);
-            return new Status(file, schedule == null ? file.exists() ? "modified" : "deleted" : schedule.equals("add") ? "added" : "replaced", insideCopy(file));
+            return new Status(file, file.getName().equals("untracked.txt") ? "unversioned" : schedule == null ? file.exists() ? "modified" : "deleted" : schedule.equals("add") ? "added" : "replaced", insideCopy(file));
         }
         public long commit(java.io.File[] files, String message, boolean recurse) {
             commits.incrementAndGet();
@@ -405,7 +420,7 @@ public final class SvnBackendAvailabilityTestMain {
         Info(java.io.File file, String url) { this.file = file; this.url = url; }
         public java.io.File getFile() { return file; } public String getUrl() { return url; }
         public String getUrlString() { return getUrl(); } public String getRepository() { return "file:///repo"; }
-        public String getUuid() { return "uuid"; } public String getNodeKind() { return url.endsWith(".txt") ? "file" : "directory"; }
+        public String getUuid() { return "uuid"; } public String getNodeKind() { return file!=null && file.getName().equals("untracked.txt") ? null : file!=null && file.getName().equals("victim.txt") ? "none" : url.endsWith(".txt") ? "file" : "directory"; }
         public Revision getRevision() { return committed(); } public Revision getLastChangedRevision() { return committed(); }
         public String getLastCommitAuthor() { return "user"; } public Date getLastChangedDate() { return Date.from(Instant.EPOCH); }
     }
@@ -413,7 +428,8 @@ public final class SvnBackendAvailabilityTestMain {
         private final java.io.File file; private final String text; private final boolean copied;
         Status(java.io.File file, String text, boolean copied) { this.file = file; this.text = text; this.copied = copied; }
         public java.io.File getFile() { return file; } public String getTextStatus() { return text; } public boolean isCopied() { return copied; }
-        public String getPropStatus() { return "normal"; } public String getRepositoryTextStatus() { return "none"; }
+        public String getPropStatus() { return "non-svn"; } public String getRepositoryTextStatus() { return "non-svn"; }
+        public String getRepositoryPropStatus() { return "non-svn"; }
         public String getNodeKind() { return file.getName().endsWith(".txt") ? "file" : "directory"; } public Revision getRevision() { return new Revision(); }
         public boolean isWcLocked() { return false; } public boolean isSwitched() { return false; }
         public boolean isFileExternal() { return false; } public boolean hasTreeConflict() { return false; }

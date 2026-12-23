@@ -545,7 +545,11 @@ public final class CodexView extends ViewPart
         control.setVisible(show);
     }
 
-    /** Model, effort, mode and Fast wrap onto extra lines in a narrow view. */
+    /**
+     * Model, effort, mode and Fast wrap onto extra lines in a narrow view. The pickers take the native
+     * width of their longest choice, which includes the platform's arrow and padding; do not fix it in
+     * characters.
+     */
     private void createComposerSettings(Composite parent) {
         composerSettings = new Composite(parent, SWT.NONE);
         composerSettings.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
@@ -578,6 +582,9 @@ public final class CodexView extends ViewPart
         UiMessages.bindToolTip(effortCombo, "view.effort.tooltip");
         effortCombo.setItems("Default");
         effortCombo.select(0);
+        for (Combo picker : List.of(modeCombo, modelCombo, effortCombo)) {
+            picker.addListener(SWT.Resize, event -> keepInsideParent(picker));
+        }
         effortCombo.addListener(SWT.Selection, event -> {
             reasoningEffortSelectionInitialized = true;
             desiredReasoningEffort = selectedEffort();
@@ -594,6 +601,19 @@ public final class CodexView extends ViewPart
         fastModeButton.addListener(SWT.Selection, event ->
                 setFastModeEnabled(fastModeButton.getSelection(), true, true));
         updateMultipleLocks();
+    }
+
+    /**
+     * RowLayout passes the available width as a hint, but a Combo on Windows and GTK adds its arrow and
+     * padding to that hint and would lose its right edge in a narrow view.
+     */
+    private static void keepInsideParent(Control control) {
+        Rectangle area = control.getParent().getClientArea();
+        Rectangle bounds = control.getBounds();
+        int available = Math.max(0, area.x + area.width - bounds.x);
+        if (bounds.width > available) {
+            control.setSize(available, bounds.height);
+        }
     }
 
     /**
@@ -5730,10 +5750,6 @@ public final class CodexView extends ViewPart
                 applyFontTree(child, font);
             }
         }
-        int chars = averageCharWidth(modelCombo);
-        setRowWidth(modeCombo, chars * 10);
-        setRowWidth(modelCombo, chars * 24);
-        setRowWidth(effortCombo, chars * 10);
         GridData promptData = (GridData) prompt.getLayoutData();
         promptData.heightHint = prompt.computeTrim(0, 0, 0, prompt.getLineHeight() * PROMPT_LINES).height;
         GridData slashData = (GridData) slashCommandList.getLayoutData();
@@ -5775,12 +5791,6 @@ public final class CodexView extends ViewPart
             for (Control child : composite.getChildren()) {
                 applyFontTree(child, font);
             }
-        }
-    }
-
-    private static void setRowWidth(Control control, int width) {
-        if (control != null && !control.isDisposed()) {
-            control.setLayoutData(new RowData(width, SWT.DEFAULT));
         }
     }
 
@@ -6470,6 +6480,8 @@ public final class CodexView extends ViewPart
             addComboValue(effortCombo, chosen);
         }
         effortCombo.select(chosen == null ? 0 : findComboIndex(effortCombo, chosen));
+        // The model and effort choices were replaced, so the row may need other widths or another line.
+        effortCombo.requestLayout();
         desiredReasoningEffort = selectedEffort();
         rememberLastUsedEffort(desiredReasoningEffort);
     }

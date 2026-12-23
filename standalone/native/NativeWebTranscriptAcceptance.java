@@ -685,11 +685,69 @@ public final class NativeWebTranscriptAcceptance implements IApplication {
             status.setText("Ready");
             send.notifyListeners(SWT.Selection, new Event());
             check(status.getText().equals(safeTerminal), "enabled click reaches the same terminal");
+            checkComposerPickers(display, view);
             System.out.println("PASS native send gate: history reload, keyboard, click, draft and selected context");
         } finally {
             view.dispose();
             shell.dispose();
             store.setValue(PREF, web);
+        }
+    }
+
+    /** Every choice must be readable when there is room; a narrow view wraps and never overflows. */
+    private static void checkComposerPickers(Display display, CodexView view) throws ReflectiveOperationException {
+        var store = CodexPlugin.requireDefault().getPreferenceStore();
+        String model = store.getString(PreferenceConstants.LAST_USED_MODEL);
+        String effort = store.getString(PreferenceConstants.LAST_USED_EFFORT);
+        var chat = (Composite) viewField("chatPane").get(view);
+        var applyFont = CodexView.class.getDeclaredMethod("applyUiFont");
+        applyFont.setAccessible(true);
+        var applyThread = CodexView.class.getDeclaredMethod("applyThreadSettings", String.class, String.class);
+        applyThread.setAccessible(true);
+        try {
+            int wideHeight = 0;
+            for (int width : new int[] {1100, 420, 260}) {
+                chat.setBounds(0, 0, width, 500);
+                applyThread.invoke(view, "short", "low");
+                applyFont.invoke(view);
+                chat.layout(true, true);
+                drainAcknowledgment(display);
+                int before = ((Combo) viewField("modelCombo").get(view)).getSize().x;
+                // The catalog arrives after the first layout, so the row must follow it by itself.
+                applyThread.invoke(view, "gpt-model-with-a-long-name-and-extended-context", "medium");
+                drainAcknowledgment(display);
+                Composite row = null;
+                for (String name : List.of("modeCombo", "modelCombo", "effortCombo")) {
+                    var picker = (Combo) viewField(name).get(view);
+                    row = picker.getParent();
+                    var bounds = picker.getBounds();
+                    int available = row.getClientArea().width;
+                    int text = 0;
+                    var gc = new org.eclipse.swt.graphics.GC(picker);
+                    try {
+                        for (String item : picker.getItems()) text = Math.max(text, gc.textExtent(item).x);
+                    } finally {
+                        gc.dispose();
+                    }
+                    int natural = picker.computeSize(SWT.DEFAULT, SWT.DEFAULT).x;
+                    check(natural > text && bounds.width >= Math.min(natural, available),
+                            name + " fits its longest choice at " + width + ": " + bounds + ", text " + text
+                                    + ", natural " + natural + ", available " + available);
+                    check(bounds.x >= 0 && bounds.x + bounds.width <= available,
+                            name + " stays inside the composer at " + width + ": " + bounds + ", available " + available);
+                }
+                if (width == 1100) {
+                    check(((Combo) viewField("modelCombo").get(view)).getSize().x > before,
+                            "the model picker grows with a longer catalog");
+                    wideHeight = row.getSize().y;
+                } else {
+                    check(row.getSize().y > wideHeight, "narrow composer settings wrap");
+                }
+            }
+            System.out.println("PASS native composer pickers: longest choice, catalog change and narrow wrapping");
+        } finally {
+            store.setValue(PreferenceConstants.LAST_USED_MODEL, model);
+            store.setValue(PreferenceConstants.LAST_USED_EFFORT, effort);
         }
     }
 

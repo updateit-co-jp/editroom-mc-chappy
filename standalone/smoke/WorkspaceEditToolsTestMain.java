@@ -83,7 +83,110 @@ public final class WorkspaceEditToolsTestMain {
                 && Files.readString(locked).equals("a\n"), "non-selected projects must not be writable");
         require(!success(edit(scope, "../outside.txt", edit("a", "b"), null)), "outside paths must be refused");
 
+        checkOutsideChanges(scope, project);
+        checkRemovedAlias(scope, project);
+        checkConcurrentEdits(scope, project);
         System.out.println("WORKSPACE EDIT TOOLS TEST PASSED");
+    }
+
+    /** The charset callback runs after the file was read, which makes an outside change deterministic. */
+    private static void checkOutsideChanges(ProjectScope scope, Path project) throws Exception {
+        Path file = Files.writeString(project.resolve("outside.txt"), "a\nb\n");
+        Map<String, Object> result = edit(scope, "project/outside.txt", edit("a\n", "A\n"), path -> {
+            write(path, "a\nB from an editor\n");
+            return null;
+        });
+        require(!success(result) && text(result).contains("read_file"), "an outside change must be reported: " + text(result));
+        require(Files.readString(file).equals("a\nB from an editor\n"), "an outside change must not be overwritten");
+        require(success(edit(scope, "project/outside.txt", edit("a\n", "A\n"), null))
+                && Files.readString(file).equals("A\nB from an editor\n"), "the edit must work after reading again");
+
+        result = edit(scope, "project/outside.txt", edit("A\n", "C\n"), path -> {
+            try { Files.delete(path); } catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
+            return null;
+        });
+        require(!success(result) && !Files.exists(file), "saving must not bring a deleted file back: " + text(result));
+        try (var files = Files.list(project)) {
+            require(files.noneMatch(path -> path.toString().endsWith(".codex-edit")), "temporary files must be removed");
+        }
+    }
+
+    /** If Eclipse no longer names the file by this alias, do not save to its former target. */
+    private static void checkRemovedAlias(ProjectScope scope, Path project) throws Exception {
+        Path target = Files.writeString(project.resolve("alias-target.txt"), "original\n");
+        Path alias = project.resolve("removed-alias.txt");
+        try {
+            Files.createSymbolicLink(alias, target);
+        } catch (UnsupportedOperationException | java.io.IOException noLinks) {
+            return;
+        }
+        Map<String, Object> result = edit(scope, "project/removed-alias.txt", edit("original", "modified"), path -> {
+            try { Files.delete(path); } catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
+            return null;
+        });
+        require(!success(result) && text(result).contains("read_file"),
+                "a removed alias must be reported instead of editing its former target: " + text(result));
+        require(!Files.exists(alias) && Files.readString(target).equals("original\n"),
+                "the former target must stay unchanged and the removed alias must stay removed");
+    }
+
+    /** Successful edits of one file must all survive, also through a symbolic link. */
+    private static void checkConcurrentEdits(ProjectScope scope, Path project) throws Exception {
+        int editors = 8;
+        StringBuilder start = new StringBuilder(), expected = new StringBuilder();
+        for (int i = 0; i < editors; i++) {
+            start.append("line").append(i).append(";\n");
+            expected.append("done").append(i).append(";\n");
+        }
+        Path file = project.resolve("shared.txt");
+        String alias = "project/shared.txt";
+        try {
+            Files.createSymbolicLink(project.resolve("link.txt"), file);
+            alias = "project/link.txt";
+        } catch (UnsupportedOperationException | java.io.IOException noLinks) {
+            // Windows without the symbolic link privilege: check the plain path only.
+        }
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(editors)) {
+            for (int round = 0; round < 50; round++) {
+                Files.writeString(file, start);
+                var ready = new java.util.concurrent.CyclicBarrier(editors);
+                var pending = new java.util.ArrayList<java.util.concurrent.Future<Map<String, Object>>>();
+                for (int i = 0; i < editors; i++) {
+                    int line = i;
+                    String path = i % 2 == 0 ? "project/shared.txt" : alias;
+                    pending.add(pool.submit(() -> {
+                        ready.await();
+                        return edit(scope, path, edit("line" + line + ";", "done" + line + ";"), null);
+                    }));
+                }
+                for (var result : pending) require(success(result.get()), "concurrent edit failed: " + text(result.get()));
+                require(Files.readString(file).equals(expected.toString()),
+                        "round " + round + " lost a successful edit: " + Files.readString(file));
+            }
+            require(alias.endsWith("shared.txt") || Files.isSymbolicLink(project.resolve("link.txt")),
+                    "editing through a link must keep the link");
+
+            // A slow edit must not hold up another file: the first waits for the second to finish.
+            Files.writeString(project.resolve("slow.txt"), "a\n");
+            Files.writeString(project.resolve("other.txt"), "a\n");
+            var otherDone = new java.util.concurrent.CountDownLatch(1);
+            var slow = pool.submit(() -> edit(scope, "project/slow.txt", edit("a", "b"), path -> {
+                try {
+                    require(otherDone.await(10, java.util.concurrent.TimeUnit.SECONDS), "different files must not wait for each other");
+                } catch (InterruptedException error) { throw new IllegalStateException(error); }
+                return null;
+            }));
+            require(success(edit(scope, "project/other.txt", edit("a", "b"), null)), "edit of another file");
+            otherDone.countDown();
+            require(success(slow.get()), "slow edit: " + text(slow.get()));
+        }
+        var locks = WorkspaceEditTools.class.getDeclaredField("LOCKS");
+        locks.setAccessible(true);
+        require(((Map<?, ?>) locks.get(null)).isEmpty(), "file locks must be released");
+    }
+
+    private static void write(Path path, String value) {
+        try { Files.writeString(path, value); } catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
     }
 
     private static Map<String, Object> edit(String oldText, String newText) {

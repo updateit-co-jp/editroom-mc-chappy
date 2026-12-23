@@ -17,6 +17,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
 /**
@@ -28,6 +30,9 @@ import java.util.function.Function;
  * replacements and writes it back in the same encoding with the same BOM and line
  * endings, in one call and without a shell. It never converts a file to a different
  * encoding and refuses text the original encoding cannot represent.
+ *
+ * <p>Several threads can edit the same file. Edits of one file run one after another, and a
+ * file changed by anyone else (an editor, a shell command) after it was read is not overwritten.
  */
 public final class WorkspaceEditTools {
     public static final String NAMESPACE = "eclipse_edit";
@@ -37,6 +42,9 @@ public final class WorkspaceEditTools {
     private static final int MAX_TEXT = 200_000;
     private static final Charset MS932 = Charset.forName("windows-31j");
     private static final Charset EUC_JP = Charset.forName("EUC-JP");
+
+    /** One entry per file being edited now; removed when its last edit ends. */
+    private static final ConcurrentHashMap<Path, FileLock> LOCKS = new ConcurrentHashMap<>();
 
     private WorkspaceEditTools() { }
 
@@ -101,57 +109,90 @@ public final class WorkspaceEditTools {
             if (edits.isEmpty() || edits.size() > MAX_EDITS) {
                 return failure("Provide 1 to " + MAX_EDITS + " edits");
             }
-            byte[] original = readBounded(path);
-            Decoded decoded = decode(original, charsetOrNull(eclipseCharset, path));
-            if (decoded == null) {
-                return failure("Cannot determine the character encoding safely (not valid UTF-8, the Eclipse "
-                        + "file encoding, MS932 or EUC-JP). The file was not changed.");
+            // Aliases of one file, such as symbolic links, must share its lock and its content.
+            Path file = path.toRealPath();
+            if (!scope.allowsWrite(file)) {
+                return failure("Path is outside the selected Working projects; it cannot be edited: " + path);
             }
-            String lineEnding = dominantLineEnding(decoded.text());
-            String text = decoded.text();
-            List<String> applied = new ArrayList<>();
-            for (int index = 0; index < edits.size(); index++) {
-                Map<String, Object> edit = JsonValues.object(edits.get(index));
-                String oldText = JsonValues.string(edit.get("oldText"));
-                String newText = JsonValues.string(edit.get("newText"));
-                if (oldText == null || oldText.isEmpty() || newText == null
-                        || oldText.length() > MAX_TEXT || newText.length() > MAX_TEXT) {
-                    return failure("Edit " + (index + 1) + ": oldText must be non-empty and texts at most "
-                            + MAX_TEXT + " characters. The file was not changed.");
-                }
-                String from = withLineEnding(oldText, lineEnding);
-                String to = withLineEnding(newText, lineEnding);
-                int count = occurrences(text, from);
-                boolean replaceAll = Boolean.TRUE.equals(edit.get("replaceAll"));
-                if (count == 0) {
-                    return failure("Edit " + (index + 1) + ": oldText was not found (after earlier edits). "
-                            + "Re-read the file with read_file and copy the text exactly. The file was not changed.");
-                }
-                if (count > 1 && !replaceAll) {
-                    return failure("Edit " + (index + 1) + ": oldText occurs " + count + " times. Add surrounding "
-                            + "context to make it unique or set replaceAll. The file was not changed.");
-                }
-                text = replaceAll ? text.replace(from, to) : replaceFirst(text, from, to);
-                applied.add("edit " + (index + 1) + ": " + (replaceAll ? count : 1) + " replacement(s)");
-            }
-            byte[] encoded;
+            FileLock lock = LOCKS.compute(file, (key, current) -> {
+                FileLock entry = current == null ? new FileLock() : current;
+                entry.users++;
+                return entry;
+            });
+            lock.lock();
             try {
-                encoded = encode(text, decoded);
-            } catch (CharacterCodingException unmappable) {
-                return failure("The new text contains characters that " + decoded.label() + " cannot represent "
-                        + "(for example emoji or characters outside JIS). Use escapes or other characters. "
-                        + "The file was not changed.");
+                return edit(path, file, edits, eclipseCharset);
+            } finally {
+                lock.unlock();
+                LOCKS.computeIfPresent(file, (key, current) -> --current.users == 0 ? null : current);
             }
-            if (java.util.Arrays.equals(encoded, original)) {
-                return success(path + ": no change (" + decoded.label() + ")");
-            }
-            writeAtomically(path, encoded);
-            return success(path + ": edited, encoding " + decoded.label() + ", line endings "
-                    + ("\r\n".equals(lineEnding) ? "CRLF" : "LF") + " preserved; " + String.join(", ", applied));
         } catch (IOException | RuntimeException error) {
             return failure(error.getClass().getSimpleName() + ": "
                     + (error.getMessage() == null ? "unknown error" : error.getMessage()));
         }
+    }
+
+    /** {@code users} counts holders and waiters; it changes only inside atomic LOCKS updates. */
+    private static final class FileLock extends ReentrantLock {
+        private static final long serialVersionUID = 1L;
+        private int users;
+    }
+
+    /** Runs while the lock of {@code file}, the real path of {@code path}, is held. */
+    private static Map<String, Object> edit(Path path, Path file, List<Object> edits,
+            Function<Path, Charset> eclipseCharset) throws IOException {
+        if (!sameTarget(path, file)) {
+            return changedDuringEdit(path);
+        }
+        byte[] original = readBounded(file);
+        Decoded decoded = decode(original, charsetOrNull(eclipseCharset, path));
+        if (decoded == null) {
+            return failure("Cannot determine the character encoding safely (not valid UTF-8, the Eclipse "
+                    + "file encoding, MS932 or EUC-JP). The file was not changed.");
+        }
+        String lineEnding = dominantLineEnding(decoded.text());
+        String text = decoded.text();
+        List<String> applied = new ArrayList<>();
+        for (int index = 0; index < edits.size(); index++) {
+            Map<String, Object> edit = JsonValues.object(edits.get(index));
+            String oldText = JsonValues.string(edit.get("oldText"));
+            String newText = JsonValues.string(edit.get("newText"));
+            if (oldText == null || oldText.isEmpty() || newText == null
+                    || oldText.length() > MAX_TEXT || newText.length() > MAX_TEXT) {
+                return failure("Edit " + (index + 1) + ": oldText must be non-empty and texts at most "
+                        + MAX_TEXT + " characters. The file was not changed.");
+            }
+            String from = withLineEnding(oldText, lineEnding);
+            String to = withLineEnding(newText, lineEnding);
+            int count = occurrences(text, from);
+            boolean replaceAll = Boolean.TRUE.equals(edit.get("replaceAll"));
+            if (count == 0) {
+                return failure("Edit " + (index + 1) + ": oldText was not found (after earlier edits). "
+                        + "Re-read the file with read_file and copy the text exactly. The file was not changed.");
+            }
+            if (count > 1 && !replaceAll) {
+                return failure("Edit " + (index + 1) + ": oldText occurs " + count + " times. Add surrounding "
+                        + "context to make it unique or set replaceAll. The file was not changed.");
+            }
+            text = replaceAll ? text.replace(from, to) : replaceFirst(text, from, to);
+            applied.add("edit " + (index + 1) + ": " + (replaceAll ? count : 1) + " replacement(s)");
+        }
+        byte[] encoded;
+        try {
+            encoded = encode(text, decoded);
+        } catch (CharacterCodingException unmappable) {
+            return failure("The new text contains characters that " + decoded.label() + " cannot represent "
+                    + "(for example emoji or characters outside JIS). Use escapes or other characters. "
+                    + "The file was not changed.");
+        }
+        if (java.util.Arrays.equals(encoded, original)) {
+            return success(path + ": no change (" + decoded.label() + ")");
+        }
+        if (!replaceUnchanged(path, file, original, encoded)) {
+            return changedDuringEdit(path);
+        }
+        return success(path + ": edited, encoding " + decoded.label() + ", line endings "
+                + ("\r\n".equals(lineEnding) ? "CRLF" : "LF") + " preserved; " + String.join(", ", applied));
     }
 
     /** Decoded text and how to encode it back byte-for-byte compatibly. */
@@ -292,7 +333,25 @@ public final class WorkspaceEditTools {
         }
     }
 
-    private static void writeAtomically(Path path, byte[] content) throws IOException {
+    private static Map<String, Object> changedDuringEdit(Path path) {
+        return failure("The file was changed by something else while it was being edited: " + path
+                + ". Your edit was not saved. Re-read the file with read_file and try again.");
+    }
+
+    private static boolean sameTarget(Path requested, Path target) throws IOException {
+        try {
+            return requested.toRealPath().equals(target);
+        } catch (java.nio.file.NoSuchFileException deleted) {
+            return false;
+        }
+    }
+
+    /**
+     * Saves only if the requested path still names the same file and its bytes are unchanged.
+     * A write or rename by another program between these checks and the move is not detected.
+     */
+    private static boolean replaceUnchanged(Path requested, Path path, byte[] original, byte[] content)
+            throws IOException {
         Path temporary = Files.createTempFile(path.getParent(), "." + path.getFileName(), ".codex-edit");
         try {
             Files.write(temporary, content);
@@ -302,13 +361,27 @@ public final class WorkspaceEditTools {
             } catch (UnsupportedOperationException | IOException windows) {
                 // DOS attributes are not carried over; Windows has no permission bits to lose here.
             }
+            // The original target can still exist after a link was removed or renamed.
+            if (!sameContent(path, original) || !sameTarget(requested, path)) {
+                return false;
+            }
             try {
                 Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException unsupported) {
                 Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
             }
+            return true;
         } finally {
             Files.deleteIfExists(temporary);
+        }
+    }
+
+    /** A deleted file counts as changed, so that saving does not bring it back. */
+    private static boolean sameContent(Path path, byte[] expected) throws IOException {
+        try (InputStream input = Files.newInputStream(path)) {
+            return java.util.Arrays.equals(input.readNBytes(expected.length + 1), expected);
+        } catch (java.nio.file.NoSuchFileException deleted) {
+            return false;
         }
     }
 

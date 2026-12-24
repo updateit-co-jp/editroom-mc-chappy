@@ -272,12 +272,15 @@ final class WebTranscriptPaging {
             tools = tools.stream().filter(a -> !(a.invoke() instanceof ChangedFilesList.InlineButton)).toList();
             result.put("blocks", TranscriptWebProjection.projectWithFiles(source,
                     file -> renderer.fileLinksEnabled() ? register(callbacks, () -> renderer.openDisplayFile(file)) : null,
-                    value -> register(callbacks, () -> renderer.copyToClipboard(value)), box, block));
+                    value -> register(callbacks, new TranscriptDisplay.CopyAction(() -> renderer.copyToClipboard(value))), box, block));
         } else if (format) {
-            result.put("blocks", TranscriptWebProjection.project(source,
+            var blocks = TranscriptWebProjection.project(source,
                     row.role().equals("assistant") || row.role().equals("plan"),
                     file -> renderer.fileLinksEnabled() ? register(callbacks, () -> renderer.openDisplayFile(file)) : null,
-                    value -> register(callbacks, () -> renderer.copyToClipboard(value.get())), from, to));
+                    value -> register(callbacks, new TranscriptDisplay.CopyAction(() -> renderer.copyToClipboard(value.get()))), from, to);
+            result.put("blocks", blocks);
+            // A page of a longer message still needs its whole-message button.
+            if (from == 0 && to == length && copies(row) > 0 && onlyCode(blocks)) result.put("copyInBlock", true);
         } else {
             result.put("text", source.substring(from, to));
         }
@@ -323,6 +326,16 @@ final class WebTranscriptPaging {
         int edge = ConversationMarkdown.fileReferenceEdge(source, end, forward);
         // Never make an empty window if an unusually long reference would not fit.
         return (forward ? edge > anchor : edge < anchor) ? edge : end;
+    }
+
+    private static boolean onlyCode(List<Map<String, Object>> blocks) {
+        int code = 0;
+        for (var block : blocks) {
+            if ("code".equals(block.get("kind"))) code++;
+            else if (!"text".equals(block.get("kind")) || !((List<?>) block.get("parts")).stream()
+                    .allMatch(part -> part instanceof String text && text.isBlank())) return false;
+        }
+        return code == 1;
     }
 
     private static int copies(TranscriptDisplay.Row row) {

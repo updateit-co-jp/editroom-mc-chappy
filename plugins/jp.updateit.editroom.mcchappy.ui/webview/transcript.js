@@ -310,8 +310,10 @@
     // their visible, localized names for voice and keyboard users.
     const context = total > 1 ? ' (' + position + '/' + total + (language ? ', ' + language : '') + ')' : '';
     const copyLabel = table ? labels.copyTable : labels.copyCode;
-    const copy = iconButton(copyLabel, copyLabel + context, () => fire(block.copy));
-    toolbar.appendChild(element('span', '', title));
+    const copy = iconButton(copyLabel, copyLabel + context, () => requestCopy(block.copy, copy));
+    // Without a title the button sits on the code instead of on an empty line.
+    if (table || title.trim()) toolbar.appendChild(element('span', '', title));
+    else container.classList.add('untitled');
     toolbar.appendChild(copy);
     container.appendChild(toolbar);
     if (table && block.rows && !compact) {
@@ -390,6 +392,8 @@
     if (row.label) header.appendChild(element('h2', '', row.label));
     for (const a of row.actions || []) {
       if (a.kind === 'copyConversation') continue;
+      // The only code block already has a button for the same contents.
+      if (a.kind === 'copyMessage' && row.copyInBlock) continue;
       const action = button(a.label, a.title, () => a.kind === 'copyFiles' ? requestCopy(a.id, action) : fire(a.id));
       if (a.kind === 'copyMessage') {
         action.className = 'copy-message';

@@ -332,6 +332,33 @@
     send();
     check(document.activeElement === log.firstChild,
       'a replaced code copy button restores the row, never the message copy button');
+    // Untitled code has no empty line above it: the button is inside the code.
+    packet.rows = [{id: 'untitled', role: 'user', label: 'You', copyInBlock: true,
+      actions: [{kind: 'copyMessage', label: '発言をコピー', id: 'copy-row'}],
+      blocks: [{kind: 'code', info: '', closed: true, parts: ['長い行'.repeat(100)], copy: 'untitled-copy'}]}];
+    send();
+    const only = log.querySelectorAll('.copy-message');
+    check(only.length === 1 && only[0].closest('.block'), 'a sole code block has one copy button');
+    const surface = log.querySelector('.block pre');
+    const inside = () => {
+      const b = only[0].getBoundingClientRect(), p = surface.getBoundingClientRect();
+      return b.top >= p.top && b.bottom <= p.bottom && b.left > p.left && b.right <= p.right;
+    };
+    check(surface.offsetTop <= 1 && inside(), 'copy button is inside the untitled code');
+    surface.scrollLeft = surface.scrollWidth;
+    check(surface.scrollLeft > 0 && inside(), 'copy button stays in the corner of scrolled code');
+    const codeText = document.createRange();
+    codeText.selectNodeContents(surface);
+    check(codeText.getBoundingClientRect().right <= only[0].getBoundingClientRect().left + 1,
+      'the end of a long line can scroll clear of the button');
+    only[0].click();
+    const copyEvent = events.at(-1);
+    check(copyEvent.type === 'copyAction' && copyEvent.id === 'untitled-copy', 'code copy asks for a result');
+    window.codexTranscript.copyResult(JSON.stringify({epoch: packet.epoch, request: copyEvent.request, success: true}));
+    check(only[0].hasAttribute('data-copied'), 'code copy shows success');
+    delete packet.rows[0].copyInBlock;
+    send();
+    check(log.querySelectorAll('header .copy-message').length === 1, 'other messages keep their own copy button');
     packet.rows = [{id: 'focusing', role: 'assistant', text: '', actions: [{kind: 'open', label: 'ファイルを開く', id: 'open'}]}];
     send();
     log.querySelector('.tools button').focus();

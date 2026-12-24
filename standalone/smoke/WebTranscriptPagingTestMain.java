@@ -72,6 +72,22 @@ public final class WebTranscriptPagingTestMain {
             paging.reset();
             renderer.clear();
 
+            // Only a complete message with exactly one code block drops its duplicate button.
+            for (var entry : Map.of("```\nmake\n```", true, "\n```java\nint a;\n```\n\n", true,
+                    "Run:\n```\nmake\n```", false, "```\na\n```\n```\nb\n```", false,
+                    "plain", false, "|a|b|\n|---|---|\n|1|2|", false,
+                    "~~~java\n" + code + "~~~", false).entrySet()) {
+                renderer.appendAssistant(entry.getKey());
+                var only = row(paging, callbacks);
+                check(entry.getValue() == only.containsKey("copyInBlock"), "sole code block: " + entry.getKey());
+                action(only, callbacks, "view.transcript.copyMessage").run();
+                check(renderer.copyableMessageTexts().equals(List.of(Clipboard.last)), "the menu can still copy the original message");
+                if (entry.getValue()) check(callbacks.get(firstCode(only).get("copy"))
+                        instanceof TranscriptDisplay.CopyAction copy && copy.copy(), "code copy reports its result");
+                paging.reset();
+                renderer.clear();
+            }
+
             String escaped = "\u0001".repeat(12500) + "end";
             renderer.appendAssistant("a" + escaped);
             first = row(paging, callbacks);
@@ -370,6 +386,11 @@ public final class WebTranscriptPagingTestMain {
 
     private static int serializedBytes(Map<String, Object> row) {
         return MiniJson.stringify(row).getBytes(StandardCharsets.UTF_8).length + 1;
+    }
+
+    private static Map<?, ?> firstCode(Map<?, ?> row) {
+        return ((List<?>) row.get("blocks")).stream().map(block -> (Map<?, ?>) block)
+                .filter(block -> "code".equals(block.get("kind"))).findFirst().orElseThrow();
     }
 
     private static Map<?, ?> firstBlock(Map<?, ?> row) {

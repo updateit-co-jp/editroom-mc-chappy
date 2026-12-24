@@ -114,6 +114,7 @@ public final class ChatTranscriptRendererTestMain {
         verifyNonCopyableStreams();
         verifyClippedMessage();
         verifyAssistantTables();
+        verifyTablesWithAutoHidingScrollBar();
         verifyScrollStateAfterHistoryShrink();
         System.out.println("CHAT TRANSCRIPT WINDOWING AND INPUT-PRIORITY TEST PASSED");
     }
@@ -457,6 +458,33 @@ public final class ChatTranscriptRendererTestMain {
             renderer.render(List.of(new Message(Role.USER, markdown), new Message(Role.PLAN, markdown)));
             require(output.getText().contains("| --- | --- |") && output.getText().contains("名前\t│ Location"),
                     "History replay renders Plan tables and retains the user's Markdown");
+        }
+    }
+
+    /** SWT sends Resize from inside setLineTabStops when it hides and shows the scroll bar. */
+    private static void verifyTablesWithAutoHidingScrollBar() {
+        String markdown = "| Name | Location |\n| --- | --- |\n| first | second |\n";
+        for (int barWidth : new int[] {0, 15}) {
+            for (int width = 60; width <= 400; width++) {
+                StyledText output = new StyledText();
+                output.autoHideScrollBar(barWidth);
+                try (var renderer = new ChatTranscriptRenderer(output, null, null)) {
+                    renderer.render(List.of(new Message(Role.ASSISTANT, markdown + "\ntext\n\n" + markdown)));
+                    int first = output.getLineAtOffset(output.getText().indexOf("Name"));
+                    int second = output.getLineAtOffset(output.getText().lastIndexOf("Name"));
+                    int[] aligned = output.getLineTabStops(first);
+                    output.setSize(width, 600);
+                    boolean kept = java.util.Arrays.equals(aligned, output.getLineTabStops(first));
+                    require(kept == java.util.Arrays.equals(aligned, output.getLineTabStops(second)),
+                            "Equal tables must settle on the same layout at width " + width);
+                    require(!kept || aligned[0] < output.getClientArea().width - 32,
+                            "Aligned columns must fit beside the scroll bar at width " + width);
+                    require(width > 60 || !kept, "A narrow pane must release the aligned tab stops");
+                    output.setSize(800, 600);
+                    require(java.util.Arrays.equals(aligned, output.getLineTabStops(first)),
+                            "Resizing back must realign the table");
+                }
+            }
         }
     }
 

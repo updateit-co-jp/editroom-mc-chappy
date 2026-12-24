@@ -304,7 +304,14 @@ public final class NativeActivityRestartAcceptance implements IApplication {
         return (String) browser().evaluate("return document.querySelector('#log article.activity .prose')?.textContent || '';");
     }
 
-    private void click(String predicate) {
+    private void click(String predicate) throws Exception {
+        // GTK can expose the new DOM before the SWT render acknowledgment.
+        // Acknowledging one paint can also schedule another, replacing action IDs.
+        Object webTranscript = field(view, "webTranscript");
+        boolean[] drained = {false};
+        display.asyncExec(() -> drained[0] = true);
+        await("acknowledged WebKit activity before click", () -> drained[0]
+                && !(boolean) field(webTranscript, "waiting") && !(boolean) field(webTranscript, "dirty"));
         check(Boolean.TRUE.equals(browser().evaluate("""
                 const bts = document.querySelectorAll('#log article.activity button');
                 const button = Array.from(bts).find(b => %s);

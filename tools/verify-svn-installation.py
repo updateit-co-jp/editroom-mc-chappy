@@ -102,9 +102,11 @@ with tempfile.TemporaryDirectory(prefix='codex-svn-management-') as temp:
         'plugins/jp.updateit.editroom.mcchappy.ui/src/jp/updateit/editroom/mcchappy/ui/SvnBackendSupport.java',
         'standalone/smoke/SvnBackendAvailabilityTestMain.java',
         'standalone/smoke/SvnCliInstallerTestMain.java',
+        'standalone/smoke/SvnInternalDiffTestMain.java',
     )]
     classes = work / 'classes'
     subprocess.run(['javac', '--release', '21', '-encoding', 'UTF-8', '-cp', str(CORE), '-d', str(classes), *files], check=True)
     cp = os.pathsep.join((str(classes), str(CORE)))
     subprocess.run(['java', '-cp', cp, 'jp.updateit.editroom.mcchappy.ui.SvnBackendAvailabilityTestMain'], check=True)
+    subprocess.run(['java', '-cp', cp, 'jp.updateit.editroom.mcchappy.core.svn.SvnInternalDiffTestMain'], check=True)
     subprocess.run(['java', '-cp', cp, 'jp.updateit.editroom.mcchappy.core.svn.SvnCliInstallerTestMain', *sys.argv[1:]], check=True)

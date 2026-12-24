@@ -57,11 +57,16 @@ dist/editroom-mc-chappy-dropins-<version>.zip
 ## p2 による導入（更新サイトURLまたはローカルArchive）
 
 1. `Help > Install New Software...`
-2. 「Add...」で、開発版の更新サイト `https://updateit-co-jp.github.io/editroom-mc-chappy/updates/preview/` を入力するか、「Archive...」で次のZIPを選択
+2. 「Add...」で、導入したい版に合わせて次の方法を選びます。
+   - **安定版の ZIP**: [公式 Releases](https://github.com/updateit-co-jp/editroom-mc-chappy/releases) で公開済みの安定版を選び、Assets の `update-site` ZIP と同名の `.sha256` ファイルを取得します。ZIP の SHA-256 の一致を確認し、「Archive...」で展開せずに選びます。安定版がまだ公開されていない場合は導入できません。
+   - **安定版の更新サイト**: 安定版をリリースし、安定版の更新サイトも公開された後に、Location に `https://updateit-co-jp.github.io/editroom-mc-chappy/updates/stable/` を入力します。更新サイトの公開状況は[公式導入ページ](https://updateit-co-jp.github.io/editroom-mc-chappy/install/)で確認してください。安定版の Release のみ公開済みの場合は上の Archive を使用します。
+   - **開発版（評価用）**: 評価したい版の ZIP を Archive で選ぶか、Location に `https://updateit-co-jp.github.io/editroom-mc-chappy/updates/preview/` を入力します。preview は安定版の更新サイトではありません。
 
-```text
-dist/editroom-mc-chappy-update-site-<version>.zip
-```
+   p2 Archive のファイル名（ローカルビルドでは `dist/` 配下）:
+
+   ```text
+   dist/editroom-mc-chappy-update-site-<version>.zip
+   ```
 
 3. 「EDITROOM-mc-chappy」を選択します。同梱書体も使う場合は、「EDITROOM-mc-chappy - Optional Fonts」の「UDEV Gothic NF」も選択してインストールし、Eclipse を再起動します。
 

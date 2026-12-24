@@ -193,6 +193,12 @@ public final class WorkspaceReadSecurityTestMain {
         require(success(direct) && content(direct).contains("euc.txt:1:label=名"), "explicit EUC-JP search: " + direct);
         require(content(WorkspaceReadTools.execute(scope, "read_file", Map.of("path", euc.toString()), null, explicit))
                 .contains("label=名"), "search and read must agree on encoding");
+        // Number lines like SVN and the Eclipse editor: a form feed does not end a line.
+        Path formFeed = Files.writeString(selected.resolve("form-feed.txt"), "a\f\nneedle\n");
+        require(content(WorkspaceReadTools.execute(scope, "search_text", Map.of("path", formFeed.toString(), "query", "needle")))
+                .contains(formFeed + ":2:needle"), "search line number after a form feed");
+        require(content(WorkspaceReadTools.execute(scope, "read_file", Map.of("path", formFeed.toString(), "startLine", 2, "maxLines", 1)))
+                .contains("needle"), "read line number after a form feed");
         var wrong = WorkspaceReadTools.execute(scope, "search_text",
                 Map.of("path", malformed.toString(), "query", "名"), null, explicit);
         require(!success(wrong) && content(wrong).contains("Eclipse encoding UTF-8"), "explicit invalid bytes must be rejected");

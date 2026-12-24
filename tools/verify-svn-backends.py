@@ -42,6 +42,7 @@ final class SvnCliRuntime {
         'plugins/jp.updateit.editroom.mcchappy.svn.cli/src/jp/updateit/editroom/mcchappy/svn/cli/SvnCliBackend.java',
         'standalone/smoke/SvnCliBackendTestMain.java',
         'standalone/smoke/SvnRepositoryReadTestMain.java',
+        'standalone/smoke/SvnBlameAlignmentTestMain.java',
     )]
     backend_classes = work / 'classes'
     subprocess.run(['javac', '--release', '21', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-cp', str(classes),
@@ -102,4 +103,9 @@ final class SvnCliRuntime {
     subprocess.run([config['svn'],'checkout','-q',repo.as_uri(),str(wc)],check=True)
     subprocess.run(['java','-cp',os.pathsep.join((str(backend_classes),str(classes))),
                     'jp.updateit.editroom.mcchappy.svn.cli.SvnCliBackendTestMain',config['svn'],str(wc),'cat-encodings'],check=True)
+    annotated = fixture.create_blame(pathlib.Path(temp) / 'blame-fixture')
+    with fixture.serve(pathlib.Path(temp) / 'served-fixture') as served:
+        subprocess.run(['java', '-cp', os.pathsep.join((str(backend_classes), str(classes))),
+                        'jp.updateit.editroom.mcchappy.svn.cli.SvnBlameAlignmentTestMain', annotated['svn'], annotated['committing'],
+                        annotated['updating'], annotated['workingCopy'], annotated['url'], served['url'], served['workingCopy']], check=True)
 print('NATIVE TRANSPORT VERIFIED; packaged runtimes, Subclipse and Eclipse UI require separate acceptance.')

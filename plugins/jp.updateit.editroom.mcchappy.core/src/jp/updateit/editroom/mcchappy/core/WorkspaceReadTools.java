@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import jp.updateit.editroom.mcchappy.core.svn.SvnCatText;
+
 /**
  * Native, read-only workspace tools. They never start a shell or a process, so
  * Windows sandbox process-creation failures cannot prevent source inspection.
@@ -285,7 +287,7 @@ public final class WorkspaceReadTools {
                 }
                 budget.searched++;
                 int lineNumber = 0;
-                for (String line : decoded.text().split("\\R", -1)) {
+                for (String line : SvnCatText.lines(decoded.text())) {
                     lineNumber++;
                     String candidate = ignoreCase ? line.toLowerCase(Locale.ROOT) : line;
                     if (candidate.contains(needle)) {
@@ -373,7 +375,7 @@ public final class WorkspaceReadTools {
         String data = decoded.text();
         int startLine = boundedInt(args.get("startLine"), 1, 1, 1_000_000);
         int maxLines = boundedInt(args.get("maxLines"), 160, 1, 400);
-        String[] lines = data.split("\\R", -1);
+        String[] lines = SvnCatText.lines(data);
         if (startLine > lines.length) {
             return success(path + ": requested startLine " + startLine + " exceeds " + lines.length + " lines");
         }

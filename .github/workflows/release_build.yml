@@ -1,11 +1,12 @@
 name: Release Build
 
-# Tags follow the EDITROOM rule: vX.Y.Z-dev001..dev999 (pre-release) or vX.Y.Z (stable).
+# Tags follow the EDITROOM rule: vX.Y.Z-dev001..dev999 (pre-release) or vX.Y.Z.release (stable).
 # A manual run rehearses a planned tag without creating a tag or a Release.
 on:
   push:
     tags:
-      - "v*.*.*"
+      - "v*.*.*.release"
+      - "v*.*.*-*"
   workflow_dispatch:
     inputs:
       planned_tag:
@@ -112,5 +113,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_VERSION: ${{ needs.build.outputs.release-version }}
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
-        run: python3 -B tools/create-release-draft.py --tag "$RELEASE_TAG" --prerelease "$PRERELEASE"
+        run: python3 -B tools/create-release-draft.py --tag "$RELEASE_TAG" --release-version "$RELEASE_VERSION" --prerelease "$PRERELEASE"

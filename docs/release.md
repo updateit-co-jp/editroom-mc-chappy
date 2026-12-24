@@ -5,7 +5,7 @@ EDITROOM シリーズの [editroom-subclipse](https://github.com/updateit-co-jp/
 | 種類 | Git タグ | 配布ファイルの版 | Eclipse 上の版 | GitHub Release |
 | --- | --- | --- | --- | --- |
 | 開発版 | `v1.0.0-dev001`〜`v1.0.0-dev999` | `1.0.0-dev001` | `1.0.0.dev001` | Pre-release |
-| 安定版 | `v1.0.0` | `1.0.0` | `1.0.0.release` | 通常の Release |
+| 安定版 | `v1.0.0.release` | `1.0.0` | `1.0.0.release` | 通常の Release |
 
 - 開発版の番号は3桁のゼロ埋めです。`dev1`、`dev000`、`dev1000` などは受け付けません。
 - タグの数値部分は、ルートの `pom.xml` の製品バージョン（`1.0.0-SNAPSHOT` の `1.0.0`）と一致させます。開発版の番号を進めるだけなら、`pom.xml` とマニフェストは変更しません。

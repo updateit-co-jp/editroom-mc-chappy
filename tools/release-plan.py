@@ -3,7 +3,7 @@
 
 EDITROOM release rule (shared with editroom-subclipse):
   development  v1.0.0-dev001 .. v1.0.0-dev999  -> 1.0.0.dev001
-  stable       v1.0.0                          -> 1.0.0.release
+  stable       v1.0.0.release                  -> 1.0.0.release
 
 p2 compares qualifiers as strings. The fixed width keeps dev009 < dev010, and
 "release" sorts after every "devNNN". An empty qualifier would sort before them.
@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NUMBER = r"(?:0|[1-9][0-9]*)"
-TAG = re.compile(rf"v({NUMBER}\.{NUMBER}\.{NUMBER})(?:-(dev[0-9]{{3}}))?")
+TAG = re.compile(rf"v({NUMBER}\.{NUMBER}\.{NUMBER})(?:\.release|-(dev[0-9]{{3}}))")
 
 
 def product_base() -> str:
@@ -31,7 +31,7 @@ def product_base() -> str:
 def plan(tag: str, base: str) -> dict[str, str]:
     match = TAG.fullmatch(tag)
     if not match or match[2] == "dev000":
-        raise ValueError(f"release tag must be vX.Y.Z or vX.Y.Z-dev001 through -dev999: {tag}")
+        raise ValueError(f"release tag must be vX.Y.Z.release or vX.Y.Z-dev001 through -dev999: {tag}")
     product, label = match[1], match[2]
     if product != base:
         raise ValueError(f"tag {tag} must match the source product version {base}")
@@ -48,10 +48,10 @@ def self_test() -> None:
     assert plan("v1.0.0-dev001", "1.0.0") == {
         "prerelease": "true", "qualifier": "dev001",
         "release-version": "1.0.0-dev001", "product-version": "1.0.0.dev001"}
-    assert plan("v1.0.0", "1.0.0") == {
+    assert plan("v1.0.0.release", "1.0.0") == {
         "prerelease": "false", "qualifier": "release",
         "release-version": "1.0.0", "product-version": "1.0.0.release"}
-    for tag in ("main", "1.0.0", "v1.0", "v01.0.0", "v1.0.0-dev", "v1.0.0-dev1", "v1.0.0-dev000",
+    for tag in ("v1.0.0", "v.1.0.0.release", "v1.0.0.relrease", "v1.0.0.RELEASE", "v1.0.1.release", "main", "1.0.0", "v1.0", "v01.0.0", "v1.0.0-dev", "v1.0.0-dev1", "v1.0.0-dev000",
                 "v1.0.0-dev1000", "v1.0.0-DEV001", "v1.0.0-dev001.1", "v1.0.0-release",
                 "v1.0.0-RC.1", "v1.0.1-dev001", "v1.0.0-dev001\n"):
         try:
@@ -60,7 +60,7 @@ def self_test() -> None:
             continue
         raise AssertionError(f"invalid release tag accepted: {tag!r}")
     qualifiers = [plan(f"v1.0.0-dev{n:03d}", "1.0.0")["qualifier"] for n in range(1, 1000)]
-    qualifiers.append(plan("v1.0.0", "1.0.0")["qualifier"])
+    qualifiers.append(plan("v1.0.0.release", "1.0.0")["qualifier"])
     assert qualifiers == sorted(set(qualifiers)), "p2 must order dev001..dev999 before the stable build"
     print("RELEASE PLAN TEST PASSED")
 

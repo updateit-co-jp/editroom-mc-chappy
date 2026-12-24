@@ -8,11 +8,11 @@ import subprocess
 import sys
 
 
-def create(repo, tag, prerelease, notes, dist, run=subprocess.run):
+def create(repo, tag, release_version, prerelease, notes, dist, run=subprocess.run):
     roles = ("update-site", "dropins", "zero-network-installer")
     assets = []
     for role in roles:
-        name = f"editroom-mc-chappy-{role}-{tag.removeprefix('v')}.zip"
+        name = f"editroom-mc-chappy-{role}-{release_version}.zip"
         assets.extend([dist / name, dist / (name + ".sha256")])
     for path in [notes, *assets]:
         if not path.is_file() or not path.stat().st_size:
@@ -42,12 +42,13 @@ def create(repo, tag, prerelease, notes, dist, run=subprocess.run):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", required=True)
+    parser.add_argument("--release-version", required=True, help="Archive/notes version from release-plan.py")
     parser.add_argument("--prerelease", choices=("true", "false"), required=True)
     a = parser.parse_args()
     try:
         if not os.environ.get("GH_TOKEN"):
             raise ValueError("a contents:write job token is required to include drafts")
-        create(os.environ["GITHUB_REPOSITORY"], a.tag, a.prerelease == "true",
-               Path(f"release-notes/RELEASE_NOTES_{a.tag.removeprefix('v')}.md"), Path("dist"))
+        create(os.environ["GITHUB_REPOSITORY"], a.tag, a.release_version, a.prerelease == "true",
+               Path(f"release-notes/RELEASE_NOTES_{a.release_version}.md"), Path("dist"))
     except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(f"Draft creation stopped: {error}")

@@ -275,6 +275,7 @@ final class ChatTranscriptRenderer implements AutoCloseable {
     private final Listener userNavigationListener = this::handleUserNavigation;
     private final Listener tableResizeListener = event -> layoutTables();
     private final List<RenderedTable> renderedTables = new ArrayList<>();
+    private boolean layingOutTables;
     private final Listener scrollBarSelectionListener = this::handleScrollBarSelection;
     private final Listener scrollStateFilter = this::filterScrollEvent;
     private final Listener disposeScrollStateFilter = event -> removeScrollStateFilter();
@@ -1586,7 +1587,7 @@ final class ChatTranscriptRenderer implements AutoCloseable {
                 text.setLineWrapIndent(line, 1, style.wrapIndent());
                 text.setLineBackground(line, 1, style.background());
             }
-            for (RenderedTable table : renderedTables) layoutTable(table, true);
+            layoutTables(renderedTables, true);
             int charCount = text.getCharCount();
             text.setSelection(Math.min(selection.x, charCount), Math.min(selection.y, charCount));
             restoreTopIndex(topIndex);
@@ -2480,7 +2481,7 @@ final class ChatTranscriptRenderer implements AutoCloseable {
         } finally {
             gc.dispose();
         }
-        layoutTable(formatted, true);
+        layoutTables(List.of(formatted), true);
     }
 
     private int cellWidth(GC gc, int start, int length) {
@@ -2493,11 +2494,37 @@ final class ChatTranscriptRenderer implements AutoCloseable {
     }
 
     private void layoutTables() {
-        for (RenderedTable table : renderedTables) layoutTable(table, false);
+        layoutTables(renderedTables, false);
     }
 
-    private void layoutTable(RenderedTable table, boolean refresh) {
-        int available = text.getClientArea().width - text.getLeftMargin() - text.getRightMargin();
+    /**
+     * Changing tab stops hides and shows the scroll bar, and SWT then sends Resize before
+     * setLineTabStops returns. Ignore that nested event: handling it here recurses without end.
+     */
+    private void layoutTables(List<RenderedTable> tables, boolean refresh) {
+        if (layingOutTables) return;
+        layingOutTables = true;
+        try {
+            int available = tableAreaWidth();
+            for (RenderedTable table : tables) layoutTable(table, available, refresh);
+            // The scroll bar may have taken some width. Only release alignment here, never
+            // restore it, so a table that fits only without the bar cannot alternate.
+            int settled = tableAreaWidth();
+            if (settled < available) {
+                for (RenderedTable table : renderedTables) {
+                    if (table.width > settled) layoutTable(table, settled, false);
+                }
+            }
+        } finally {
+            layingOutTables = false;
+        }
+    }
+
+    private int tableAreaWidth() {
+        return text.getClientArea().width - text.getLeftMargin() - text.getRightMargin();
+    }
+
+    private void layoutTable(RenderedTable table, int available, boolean refresh) {
         boolean fits = table.width <= available;
         if (!refresh && fits == table.aligned) return;
         int line = text.getLineAtOffset(table.start);

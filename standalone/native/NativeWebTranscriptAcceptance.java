@@ -185,6 +185,7 @@ public final class NativeWebTranscriptAcceptance implements IApplication {
                 thresholds(display);
                 checkStreamingFocus(display);
                 checkMessageClipboard(display);
+                checkSoleCode(display);
             }
             check(preferences.getBoolean(PREF), "startup fallback must not rewrite the preference");
             if ("web".equals(expected)) checkLastHistoryTab(display);
@@ -1484,6 +1485,51 @@ public final class NativeWebTranscriptAcceptance implements IApplication {
             host.dispose();
         }
         if ("web".equals(expected)) checkLongAnswerUnderSearch(display);
+    }
+
+    private static void checkSoleCode(Display display) {
+        Shell host = new Shell(display);
+        Clipboard clipboard = new Clipboard(display);
+        try {
+            StackLayout stack = new StackLayout();
+            host.setLayout(stack);
+            host.setSize(660, 450);
+            StyledText source = new StyledText(host, SWT.READ_ONLY | SWT.MULTI | SWT.WRAP | SWT.V_SCROLL);
+            try (ChatTranscriptRenderer renderer = new ChatTranscriptRenderer(source, null, null);
+                 WebTranscriptControl control = WebTranscriptControl.install(host, source, renderer)) {
+                String code = "長い行 🚀 ".repeat(80).strip();
+                renderer.appendUser("```\n" + code + "\n```");
+                renderer.appendAssistant("Run:\n\n```\nmake\n```");
+                host.open();
+                await(display, () -> "web".equals(host.getData(MODE)), "sole code fixture paint");
+                Browser browser = (Browser) stack.topControl;
+                // The first paint can be acknowledged while WebKit's viewport is still 1x1.
+                await(display, () -> Boolean.TRUE.equals(browser.evaluate("return innerWidth > 300;")),
+                        "sole code viewport size");
+                check(Boolean.TRUE.equals(browser.evaluate("""
+                        const buttons = document.querySelectorAll('article.user .copy-message');
+                        const pre = document.querySelector('article.user pre');
+                        const inside = () => {
+                            const b = buttons[0].getBoundingClientRect(), p = pre.getBoundingClientRect();
+                            return b.top >= p.top && b.bottom <= p.bottom && b.left > p.left && b.right <= p.right;
+                        };
+                        const start = buttons.length === 1 && inside();
+                        pre.scrollLeft = pre.scrollWidth;
+                        return start && pre.scrollLeft > 0 && inside()
+                            && document.querySelectorAll('article.assistant .copy-message').length === 2;
+                        """)), "sole code has one button inside its corner; mixed content keeps both");
+                browser.execute("document.querySelector('article.user .copy-message').click()");
+                await(display, () -> clipboard.getContents(TextTransfer.getInstance()) instanceof String value
+                        && code.equals(value.strip()), "sole code on native clipboard");
+                await(display, () -> Boolean.TRUE.equals(browser.evaluate(
+                        "return document.querySelector('article.user .copy-message').hasAttribute('data-copied');")),
+                        "code copy shows success");
+                System.out.println("PASS native sole code copy button");
+            }
+        } finally {
+            clipboard.dispose();
+            host.dispose();
+        }
     }
 
     private static void checkMessageClipboard(Display display) {

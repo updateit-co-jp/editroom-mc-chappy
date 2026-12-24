@@ -105,6 +105,13 @@ td code, th code { background: none; border-radius: .18em; box-shadow: inset 0 0
 .block { margin: .55em 0; border: 1px solid var(--border); border-radius: .35em; }
 .bar { justify-content: space-between; padding: .25em .45em; color: var(--muted); }
 .bar button, header button { font-size: .92em; }
+/* No language name: keep the copy button inside the code's top right corner.
+   It is outside the scrolling pre, whose end padding keeps long lines readable. */
+.untitled { position: relative; }
+.untitled > .bar { position: absolute; top: .3em; inset-inline-end: .3em; padding: 0; }
+.untitled > .bar button { color: var(--code-fg); background: var(--code-bg); border-color: rgba(244, 247, 250, .35); }
+.untitled > .bar button:hover, .untitled > .bar button:focus-visible { background: #30363d; }
+.untitled > .bar :focus-visible { outline-color: var(--code-link); }
 .bar, header, .tools, #menu { -webkit-user-select: none; user-select: none; }
 .clip, pre { margin: 0; overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; }
 .clip:focus-visible, pre:focus-visible { outline-offset: -2px; }
@@ -112,6 +119,7 @@ pre { white-space: pre; padding: .55em; background: var(--code-bg); color: var(-
 pre [role=link] { color: var(--code-link); }
 /* Code keeps its dark surface even when the rest of the view is light. */
 pre:focus-visible, pre :focus-visible { outline-color: var(--code-link); }
+.untitled > pre { padding-inline-end: 3em; border-radius: inherit; }
 pre ::selection { background: var(--code-sel); color: #fff; }
 table { width: 100%; border-collapse: collapse; }
 th, td {

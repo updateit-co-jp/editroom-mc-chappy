@@ -132,6 +132,7 @@ public final class SvnBackendAvailabilityTestMain {
         checkDirectories(context);
         checkUncommitted(context);
         checkEmptyAndBinary(context);
+        checkByteDiff(context);
         checkEditroomSubclipse(resolved, context);
         checkCommitResultAfterBundleRemoval(runtime, context);
         plugin.stop(runtime.getBundleContext());
@@ -255,6 +256,35 @@ public final class SvnBackendAvailabilityTestMain {
             try(var paths=java.nio.file.Files.walk(dir)) {for(Path p:paths.sorted(Comparator.reverseOrder()).toList()) java.nio.file.Files.deleteIfExists(p);}
         }
     }
+    private static void checkByteDiff(SvnExecutionContext parent) throws Exception {
+        JhlClientAdapter adapter = new JhlClientAdapter();
+        SVNProviderPlugin.client = adapter;
+        Path file = java.nio.file.Files.createTempFile("svn-byte-diff-", ".txt").toRealPath();
+        try {
+            byte[][] oldBytes = {{(byte) 0x82, (byte) 0xa0}, {(byte) 0xed, 0x40}};
+            byte[][] newBytes = {{(byte) 0x82, (byte) 0xa2}, {(byte) 0xfa, 0x5c}};
+            String[] encodings = {"UTF-8", "windows-31j"};
+            String[] diagnostics = {"cannot decode both sides as UTF-8", "decoded text is identical"};
+            for (int i = 0; i < oldBytes.length; i++) {
+                var charset = java.nio.charset.Charset.forName(encodings[i]);
+                var context = new SvnExecutionContext(parent.cancelled(), parent.deadline(), parent.credentials(), path -> charset);
+                adapter.baseBytes = oldBytes[i];
+                adapter.historyBytes = Map.of("6", oldBytes[i], "7", newBytes[i]);
+                java.nio.file.Files.write(file, newBytes[i]);
+                for (Map<String,Object> args : List.<Map<String,Object>>of(
+                        Map.of("path", file.toString(), "ignoreProperties", true),
+                        Map.of("path", file.toString(), "url", "^/trunk/a.txt", "change", 7, "ignoreProperties", true))) {
+                    var diff = (SvnResult.DiffResult) run("diff", args, file, context);
+                    require(diff.unifiedDiff().contains("Byte content differs; " + diagnostics[i]), "lossy byte diff: " + diff);
+                }
+                java.nio.file.Files.write(file, oldBytes[i]);
+                require(((SvnResult.DiffResult) run("diff", Map.of("path", file.toString(), "ignoreProperties", true),
+                        file, context)).unifiedDiff().isEmpty(), "identical undecodable byte content must not imply change");
+            }
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
     private static String directoryDiff(Path target, SvnExecutionContext context) throws Exception {
         return ((SvnResult.DiffResult) run("diff", Map.of("path", target.toString()), target, context)).unifiedDiff();
     }
@@ -350,6 +380,7 @@ public final class SvnBackendAvailabilityTestMain {
     public static final class JhlClientAdapter {
         final AtomicInteger calls = new AtomicInteger(), cancelled = new AtomicInteger(), commits = new AtomicInteger();
         Runnable onCommit;
+        byte[] baseBytes; Map<String,byte[]> historyBytes = Map.of();
         /** Rows of a directory status and list; null keeps the single-file fixture. */
         List<java.io.File> changed, deleted = List.of(); List<DirectoryEntry> listed;
         Map<java.io.File, String> schedules = Map.of(), copySources = Map.of();
@@ -378,6 +409,7 @@ public final class SvnBackendAvailabilityTestMain {
         }
         public java.io.InputStream getContent(SVNUrl url, Object revision, Object peg) {
             if (emptyHistoryKind != null) return java.io.InputStream.nullInputStream();
+            if (historyBytes.containsKey(revision.toString())) return new java.io.ByteArrayInputStream(historyBytes.get(revision.toString()));
             lastUrl = url.toString(); lastPeg = peg.toString();
             for(String name : List.of("old","moved")) if(lastUrl.endsWith("/"+name+"/a.txt"))
                 return new java.io.ByteArrayInputStream(((name.equals("old")?"real-":"unrelated-")+revision+"\n").getBytes(StandardCharsets.UTF_8));
@@ -413,6 +445,7 @@ public final class SvnBackendAvailabilityTestMain {
         public void cancelOperation() { cancelled.incrementAndGet(); stopped.countDown(); }
         public java.io.InputStream getContent(java.io.File file, Object revision) throws java.io.IOException {
             if ("replace".equals(schedules.get(file))) throw new java.io.IOException("has no pristine version until it is committed");
+            if (baseBytes != null) return new java.io.ByteArrayInputStream(baseBytes);
             if (schedules.containsKey(file)) return java.io.InputStream.nullInputStream();
             return new java.io.ByteArrayInputStream("old\n".getBytes(StandardCharsets.UTF_8));
         }

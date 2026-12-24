@@ -3,6 +3,9 @@ package jp.updateit.editroom.mcchappy.svn.cli;
 import java.io.File;
 import java.io.InputStream;
 import java.lang.reflect.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
 import java.nio.file.*;
 import java.time.Instant;
 import java.util.*;
@@ -304,12 +307,7 @@ public final class SubclipseBackend implements SvnBackend {
             if (nodeKind(info).equals("file") && !kind.equals("normal")) {
                 byte[] oldBytes = kind.equals("added") ? new byte[0] : repositoryContent(c, oldNode, from, fileTarget ? peg : from);
                 byte[] newBytes = kind.equals("deleted") ? new byte[0] : repositoryContent(c, newNode, to, fileTarget ? peg : to);
-                if (!Arrays.equals(oldBytes, newBytes)) {
-                    boolean binary = false;
-                    for (byte[] bytes : List.of(oldBytes, newBytes)) for (byte b : bytes) if (b == 0) binary = true;
-                    if (binary) patch.append("Binary content differs: ").append(url).append('\n');
-                    else patch.append(SvnInternalDiff.unified(url, new String(oldBytes, context.textCharset(anchor.toPath())), new String(newBytes, context.textCharset(anchor.toPath()))));
-                }
+                patch.append(contentPatch(url, oldBytes, newBytes, () -> context.textCharset(anchor.toPath())));
             }
             if (props) {
                 Map<String,String> oldProps = kind.equals("added") ? Map.of() : propertyMap(array(call(c.adapter, "getProperties", oldNode, from, fileTarget ? peg : from, false)));
@@ -447,11 +445,7 @@ public final class SubclipseBackend implements SvnBackend {
         StringBuilder patch = new StringBuilder();
         if ("add".equals(schedule)) patch.append(nodeChange("added", file.toString()));
         if (scheduledDelete) patch.append(nodeChange("deleted", file.toString()));
-        if (!Arrays.equals(before, after)) {
-            if (containsNul(before) || containsNul(after)) patch.append("Binary content differs: ").append(file).append('\n');
-            else patch.append(SvnInternalDiff.unified(file.toString(), new String(before, context.textCharset(file.toPath())),
-                    new String(after, context.textCharset(file.toPath()))));
-        }
+        patch.append(contentPatch(file.toString(), before, after, () -> context.textCharset(file.toPath())));
         if (againstBase && base == null && string(local, "getSchedule").equals("replace"))
             patch.insert(0, "Replaced; the previously committed content is not shown: " + file + "\n");
         if (!r.ignoreProperties()) {
@@ -470,6 +464,24 @@ public final class SubclipseBackend implements SvnBackend {
             }
         }
         return patch.toString();
+    }
+
+    /** Byte changes must not disappear through loss-prone or many-to-one decoding. */
+    private static String contentPatch(String path, byte[] before, byte[] after, java.util.function.Supplier<Charset> charsetSupplier) throws SvnToolException {
+        if (Arrays.equals(before, after)) return "";
+        if (containsNul(before) || containsNul(after)) return "Binary content differs: " + path + "\n";
+        Charset charset = charsetSupplier.get();
+        String oldText, newText;
+        try {
+            oldText = charset.newDecoder().decode(ByteBuffer.wrap(before)).toString();
+            newText = charset.newDecoder().decode(ByteBuffer.wrap(after)).toString();
+        } catch (CharacterCodingException e) {
+            return "Byte content differs; cannot decode both sides as " + charset.name()
+                    + ": " + path + "\n";
+        }
+        if (oldText.equals(newText))
+            return "Byte content differs; decoded text is identical: " + path + "\n";
+        return SvnInternalDiff.unified(path, oldText, newText);
     }
 
     private static String nodeChange(String kind, String path) {

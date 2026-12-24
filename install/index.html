@@ -27,7 +27,7 @@
         <p class="crumb"><a href="../">MC-Chappy</a> / インストール</p>
         <h1>インストールガイド</h1>
         <p class="lead">MC-Chappy を Eclipse に入れて、使い始めるまでの手順です。</p>
-        <p class="release-note"><strong>安定版はまだ公開されていません。</strong> 評価目的の方は、更新サイトの URL と配布物を<a href="../prerelease/">プレリリース（評価用）</a>で確認してください。</p>
+        <p class="release-note"><strong>安定版 1.0.0</strong> を公開しています。通常は安定版の更新サイトから導入してください。評価目的の方は<a href="../prerelease/">プレリリース（評価用）</a>をご覧ください。</p>
         <nav class="contents" aria-label="このページの目次"><a href="#before">前提</a><a href="#steps">更新サイト</a><a href="#archive">ZIP</a><a href="#offline">オフライン</a><a href="#check">使い始める</a></nav>
       </div>
     </section>
@@ -38,19 +38,26 @@
     </section>
     <section class="wrap row" id="steps">
       <div><p class="kicker">02 / Eclipse</p><h2>更新サイトから入れる</h2></div>
-      <div><ol class="steps">
+      <div><p class="url-label"><a href="../updates/stable/">Eclipse に貼り付ける安定版の p2 URL</a></p>
+      <code class="repo-url">https://updateit-co-jp.github.io/editroom-mc-chappy/updates/stable/</code>
+      <ol class="steps">
         <li>Eclipse の <strong>ヘルプ → 新規ソフトウェアのインストール</strong>（Help → Install New Software…）を開き、<strong>追加</strong>（Add…）を選びます。</li>
         <li>名前に「MC-Chappy」などと入力し、<strong>ロケーション</strong>（Location）に更新サイトの URL を貼り付けます。この説明ページや GitHub Release ページの URL ではありません。</li>
         <li><strong>EDITROOM-mc-chappy</strong> を選びます。会話用のフォント（UDEV Gothic NF）は任意です。使う場合は「EDITROOM-mc-chappy - Optional Fonts」も選びます。</li>
-        <li>導入内容とライセンスを確認し、インストールして Eclipse を再起動します。信頼の確認が出た場合は、配布元・内容と組織の方針を確認してください。</li>
+        <li>導入内容とライセンスを確認し、インストールして Eclipse を再起動します。安定版の JAR にも署名はありません。信頼の確認が出た場合は、配布元・内容と組織の方針を確認してください。Eclipse 全体の検証設定は無効にしないでください。</li>
       </ol><p class="fine"><a href="https://help.eclipse.org/latest/topic/org.eclipse.platform.doc.user/tasks/tasks-127.htm">Eclipse 公式ヘルプ：更新サイトを追加する ↗</a></p></div>
     </section>
     <section class="wrap row" id="archive">
       <div><p class="kicker">03 / アーカイブ</p><h2>ZIP から入れる</h2></div>
       <div>
-        <p>Release の Assets から、名前に <strong>update-site</strong> が付く ZIP をダウンロードします。Source code はインストール用ではありません。</p>
+        <p><a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/tag/v1.0.0.release">安定版 1.0.0 の Release</a> の Assets から、用途に合う ZIP と同名の SHA-256 を取得します。Source code はインストール用ではありません。</p>
+        <dl class="downloads">
+          <div><dt>更新サイト（update-site）</dt><dd><a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0.release/editroom-mc-chappy-update-site-1.0.0.zip">ZIP</a> / <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0.release/editroom-mc-chappy-update-site-1.0.0.zip.sha256">SHA-256</a></dd></div>
+          <div><dt>オフライン用（zero-network-installer）</dt><dd><a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0.release/editroom-mc-chappy-zero-network-installer-1.0.0.zip">ZIP</a> / <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0.release/editroom-mc-chappy-zero-network-installer-1.0.0.zip.sha256">SHA-256</a></dd></div>
+          <div><dt>手動配置用（dropins）</dt><dd><a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0.release/editroom-mc-chappy-dropins-1.0.0.zip">ZIP</a> / <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0.release/editroom-mc-chappy-dropins-1.0.0.zip.sha256">SHA-256</a></dd></div>
+        </dl>
         <p>同じ名前の <code>.sha256</code> も取得し、ZIP の SHA-256 が一致することを確認します。これはファイルの一致を確かめるもので、発行者の署名とは別です。</p>
-        <p>Eclipse の「新規ソフトウェアのインストール → 追加 → アーカイブ」（Archive…）で、ZIP を展開せずに選びます。以降は<a href="#steps">更新サイトからの手順</a>の 3 から同じです。</p>
+        <p>Eclipse の「新規ソフトウェアのインストール → 追加 → アーカイブ」（Archive…）で、<strong>update-site</strong> の ZIP を展開せずに選びます。以降は<a href="#steps">更新サイトからの手順</a>の 3 から同じです。</p>
       </div>
     </section>
     <section class="wrap row" id="offline">

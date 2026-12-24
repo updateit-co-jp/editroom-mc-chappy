@@ -41,6 +41,7 @@ import java.util.function.Function;
 public final class WorkspaceEditTools {
     public static final String NAMESPACE = "eclipse_edit";
     public static final String EDIT_FILE = "edit_file";
+    /** Applies to the file read and to the result, so a saved file can always be edited again. */
     private static final long MAX_FILE_BYTES = 4L * 1024L * 1024L;
     // Bound alternate streams / extended attributes just like file content.
     private static final int MAX_ATTRIBUTE_BYTES = 4 * 1024 * 1024;
@@ -48,6 +49,8 @@ public final class WorkspaceEditTools {
     // macOS itself assigns these; applications can neither copy nor remove them.
     // Comparing them would refuse ordinary edits, so leave them to the system.
     private static final Set<String> SYSTEM_ATTRIBUTES = Set.of("com.apple.provenance", "com.apple.macl");
+    private static final String TOO_LARGE = "The result would exceed 4 MiB; edit_file is limited to "
+            + "source-sized text files. The file was not changed.";
     private static final int MAX_EDITS = 50;
     private static final int MAX_TEXT = 200_000;
     private static final Charset MS932 = Charset.forName("windows-31j");
@@ -77,7 +80,8 @@ public final class WorkspaceEditTools {
                 "tools", List.of(Map.of("type", "function", "name", EDIT_FILE, "deferLoading", false,
                         "description", "Edit an existing text file by exact literal replacements, applied in order "
                                 + "and written atomically in the file's original encoding. Known hard-linked files "
-                                + "are refused. User-defined attributes are retained where exposed by the filesystem. "
+                                + "are refused. The file, and the text after each edit, may be at most 4 MiB. "
+                                + "User-defined attributes are retained where exposed by the filesystem. "
                                 + "Use this instead of "
                                 + "apply_patch, PowerShell or encoding conversions for any file that is not plain "
                                 + "UTF-8 (for example Shift_JIS/MS932 .java or .properties files); it also works "
@@ -195,7 +199,16 @@ public final class WorkspaceEditTools {
                 return failure("Edit " + (index + 1) + ": oldText occurs " + count + " times. Add surrounding "
                         + "context to make it unique or set replaceAll. The file was not changed.");
             }
+            // Every supported encoding needs at least one byte per char, so a text with more chars than
+            // the byte limit cannot fit. Check that before allocating, then the encoded size.
+            long length = text.length() + (long) count * ((long) to.length() - from.length());
+            if (length > MAX_FILE_BYTES) {
+                return failure("Edit " + (index + 1) + ": " + TOO_LARGE);
+            }
             text = replaceAll ? text.replace(from, to) : replaceFirst(text, from, to);
+            if (exceedsLimit(text, decoded)) {
+                return failure("Edit " + (index + 1) + ": " + TOO_LARGE);
+            }
             applied.add("edit " + (index + 1) + ": " + (replaceAll ? count : 1) + " replacement(s)");
         }
         if (text.equals(decoded.text())) {
@@ -206,6 +219,9 @@ public final class WorkspaceEditTools {
             encoded = encode(text, decoded);
             if (!Arrays.equals(original, encode(decoded.text(), decoded))) {
                 encoded = preserveOriginalBytes(original, decoded, text);
+            }
+            if (encoded != null && encoded.length > MAX_FILE_BYTES) {
+                return failure(TOO_LARGE);
             }
             // Some encoders accept compatibility characters without round-tripping them.
             if (encoded == null || !text.equals(strict(decoded.charset(), encoded, decoded.bom() ? 3 : 0))) {
@@ -327,6 +343,32 @@ public final class WorkspaceEditTools {
         withBom[2] = (byte) 0xBF;
         System.arraycopy(body, 0, withBom, 3, body.length);
         return withBom;
+    }
+
+    /**
+     * Counts the encoded bytes without keeping them. Unmappable characters count as their replacement:
+     * a later edit may still remove them, and the final text is encoded strictly.
+     */
+    private static boolean exceedsLimit(String text, Decoded decoded) {
+        long limit = MAX_FILE_BYTES - (decoded.bom() ? 3 : 0);
+        CharsetEncoder encoder = decoded.charset().newEncoder()
+                .onMalformedInput(CodingErrorAction.REPLACE)
+                .onUnmappableCharacter(CodingErrorAction.REPLACE);
+        if (text.length() * (double) encoder.maxBytesPerChar() <= limit) {
+            return false;
+        }
+        CharBuffer input = CharBuffer.wrap(text);
+        ByteBuffer buffer = ByteBuffer.allocate(8192);
+        long bytes = 0;
+        while (encoder.encode(input, buffer, true).isOverflow()) {
+            bytes += buffer.position();
+            if (bytes > limit) return true;
+            buffer.clear();
+        }
+        bytes += buffer.position();
+        buffer.clear();
+        encoder.flush(buffer);
+        return bytes + buffer.position() > limit;
     }
 
     private static byte[] encodeBody(String text, Charset charset) throws CharacterCodingException {

@@ -68,6 +68,8 @@ public final class NativeLargeProjectChangesAcceptance implements IApplication {
         var preferences = CodexPlugin.requireDefault().getPreferenceStore();
         preferences.setValue(PreferenceConstants.RUNTIME_MODE, PreferenceConstants.RUNTIME_MODE_EXISTING);
         preferences.setValue(PreferenceConstants.EXECUTABLE, System.getProperty("codex.native.executable"));
+        // Links and clicks are checked in the SWT transcript; verify-native-web-transcript.py covers the WebView.
+        preferences.setValue(PreferenceConstants.CHAT_WEB_VIEW_ENABLED, false);
         preferences.setValue(PreferenceConstants.CONTEXT_MODE_ENABLED, false);
         preferences.setValue(PreferenceConstants.ECLIPSE_TOOLS_ENABLED, false);
         preferences.setValue(PreferenceConstants.UI_LANGUAGE, PreferenceConstants.UI_LANGUAGE_ENGLISH);
@@ -146,6 +148,7 @@ public final class NativeLargeProjectChangesAcceptance implements IApplication {
         results.add("Fixture=80 MiB unchanged text in first canonical root; 49 edited source files in second root");
         results.add("Transport=actual JSON-RPC; child process edits actual SVN files; no fileChange or turn diff");
         await("control connection", () -> CodexPlugin.requireDefault().service().isConnected());
+        check("the SWT transcript is the visible conversation display", ui(() -> text().isVisible()));
         var scope = WorkspaceProjectScope.resolve(CodexPlugin.requireDefault().getPreferenceStore());
         check("two selected external physical projects, unchanged root ordered before changed root",
                 !scope.restricted() && scope.projects().size() == 2 && scope.projects().stream()
@@ -157,6 +160,14 @@ public final class NativeLargeProjectChangesAcceptance implements IApplication {
             check("actual Workbench restart restores 49 A entries and one B entry",
                     CodexPlugin.requireDefault().fileChanges().filesForTurn(THREAD, TURN_A).files().size() == 49
                             && CodexPlugin.requireDefault().fileChanges().filesForTurn(THREAD, TURN_B).files().size() == 1);
+            // A restored transcript has a size budget, so the long request A may be left to the
+            // [Load full history] notice. Anything between its full list and that notice is a failure.
+            boolean folded = ui(() -> NativeInlineDiffLinks.historyNotice(view) && !text().getText().contains("Large request A:"));
+            results.add("Request A after restart: " + (folded ? "left to the history notice" : "rendered"));
+            check("actual Workbench restart restores request A's 20 inline comparison links, or its history notice without leftovers",
+                    folded ? ui(() -> NativeInlineDiffLinks.recordedFiles(view, TURN_A) == 0
+                            && fileSpecs().stream().skip(1).noneMatch(this::mentions)) : ui(this::requestALinks));
+            check("actual Workbench restart restores request B's inline comparison link", ui(this::requestBLink));
             checkSavedEndpoints("restored-A", TURN_A, "before", "afterA", false);
             checkSavedEndpoints("restored-B", TURN_B, "afterA", "afterB", true);
             compareTableFile(34, "before", "afterA", "native-restored-compare-ms932.png");
@@ -173,11 +184,7 @@ public final class NativeLargeProjectChangesAcceptance implements IApplication {
                 .resolve(string(config, "sourceProject")).resolve("untouched-local.txt")).equals("pre-existing local change\n"));
         check("command-only execution populates 49 cumulative Changed files rows", ui(() -> table().getItemCount()) == 49);
         check("49 unique project-relative paths and M markers exclude unchanged bulk and dirty file", ui(this::correctRows));
-        check("request A records all 49 paths and renders the supported 20 inline comparison links", ui(() -> {
-            Object block = blockForTurn(TURN_A);
-            return block != null && ((jp.updateit.editroom.mcchappy.core.FileChangeRecord) field(block, "files")).files().size() == 49
-                    && turnLinkCount(TURN_A) == 20;
-        }));
+        check("request A records all 49 paths and renders the supported 20 inline comparison links", ui(this::requestALinks));
         checkSavedEndpoints("session-A", TURN_A, "before", "afterA", false);
         screenshot("native-large-results-A.png");
         compareTableFile(34, "before", "afterA", "native-large-compare-ms932.png");
@@ -188,6 +195,7 @@ public final class NativeLargeProjectChangesAcceptance implements IApplication {
         check("cumulative list remains 49 and second request has one entry",
                 ui(() -> table().getItemCount()) == 49
                         && CodexPlugin.requireDefault().fileChanges().filesForTurn(THREAD, TURN_B).files().size() == 1);
+        check("request B renders its one inline comparison link", ui(this::requestBLink));
         checkSavedEndpoints("session-A-after-B", TURN_A, "before", "afterA", false);
         checkSavedEndpoints("session-B", TURN_B, "afterA", "afterB", true);
         compareTableFile(0, "before", "afterB", "native-large-cumulative-after-B.png");
@@ -277,9 +285,11 @@ public final class NativeLargeProjectChangesAcceptance implements IApplication {
             page().setEditorAreaVisible(true);
             page().activate(view);
             view.getSite().getShell().forceActive();
+            NativeInlineDiffLinks.showChangedFilesTable(view);
             view.getSite().getShell().layout(true, true);
             return null;
         });
+        check("the Changed files table is shown from the view menu", ui(() -> table().isVisible()));
         Table widget = ui(this::table);
         int row = ui(() -> {
             for (int index = 0; index < widget.getItemCount(); index++)
@@ -295,15 +305,19 @@ public final class NativeLargeProjectChangesAcceptance implements IApplication {
             widget.getShell().forceActive();
             widget.setFocus();
             widget.setSelection(row);
-            widget.setTopIndex(row);
-            widget.showSelection();
             return null;
         });
-        // GTK realizes requested scrolling after returning to its event loop.
+        // GTK realizes requested scrolling after returning to its event loop, and drops a request made
+        // before a table that has just been shown is laid out. Ask again until the row is really visible.
         // Also reset a native multi-click sequence from the preceding dialog.
         Thread.sleep(ui(display::getDoubleClickTime) + 200L);
         try {
-            await("selected table row scrolled into viewport", () -> uiValue(() -> nativeRowPoint(widget, row, column) != null));
+            await("selected table row scrolled into viewport", () -> uiValue(() -> {
+                if (nativeRowPoint(widget, row, column) != null) return true;
+                widget.setTopIndex(row);
+                widget.showSelection();
+                return false;
+            }));
         } catch (AssertionError failure) {
             results.add(ui(() -> "Native row diagnostics: target=" + row + ", selected=" + widget.getSelectionIndex()
                     + ", top=" + widget.getTopIndex() + ", headerHeight=" + widget.getHeaderHeight()
@@ -457,24 +471,22 @@ public final class NativeLargeProjectChangesAcceptance implements IApplication {
     }
     private static String string(Map<String, Object> map, String key) { return JsonValues.string(map.get(key)); }
 
-    private Object blockForTurn(String turn) throws Exception {
-        Object renderer = field(view, "chatRenderer");
-        for (Object block : ((Map<?, ?>) field(renderer, "fileChangeBlocks")).values())
-            if (turn.equals(field(block, "turnId"))) return block;
-        return null;
+    /** All 49 files are recorded; the first 20 rows each show their own [Diff] button. */
+    private boolean requestALinks() throws Exception {
+        var changed = fileSpecs().stream().map(spec -> Path.of(string(spec, "path"))).toList();
+        var linked = NativeInlineDiffLinks.forTurn(view, TURN_A).stream().map(NativeInlineDiffLinks.Link::file).toList();
+        return NativeInlineDiffLinks.recordedFiles(view, TURN_A) == 49 && linked.size() == 20
+                && new HashSet<>(linked).size() == 20 && changed.containsAll(linked);
     }
 
-    private int turnLinkCount(String turn) throws Exception {
-        Object block = blockForTurn(turn);
-        if (block == null) return 0;
-        int start = (Integer) field(block, "start"), end = start + (Integer) field(block, "length");
-        int count = 0;
-        for (Object action : (List<?>) field(field(view, "chatRenderer"), "textActions")) {
-            int offset = (Integer) field(action, "start");
-            String label = (String) field(action, "label");
-            if (offset >= start && offset < end && !label.startsWith("[")) count++;
-        }
-        return count;
+    private boolean mentions(Map<String, Object> spec) {
+        return uiValue(() -> text().getText().contains(Path.of(string(spec, "path")).getFileName().toString()));
+    }
+
+    private boolean requestBLink() throws Exception {
+        return NativeInlineDiffLinks.recordedFiles(view, TURN_B) == 1
+                && NativeInlineDiffLinks.forTurn(view, TURN_B).stream().map(NativeInlineDiffLinks.Link::file).toList()
+                        .equals(List.of(Path.of(string(fileSpecs().get(0), "path"))));
     }
 
     private void checkHistoryRows(int count, String image) throws Exception {

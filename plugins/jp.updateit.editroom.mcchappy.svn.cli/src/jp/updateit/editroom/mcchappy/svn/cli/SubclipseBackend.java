@@ -227,6 +227,7 @@ public final class SubclipseBackend implements SvnBackend {
             // Produce the patch in Java, so a user's Subversion external diff helper is never executed.
             return remote == null ? internalDiff(c, file, r, context) : repositoryDiff(c, remote, peg, r, file, context);
         case COMMIT: {
+            for (Path path : resolved.paths()) SvnCommitGuard.requireNonLinkedPath(path);
             File[] files = resolved.paths().stream().map(Path::toFile).toArray(File[]::new);
             long revision = ((Number) call(c.adapter, "commit", files, r.message(), false)).longValue();
             if (revision < 0) throw new SvnToolException("SVN commit outcome is unknown; inspect history before retrying");

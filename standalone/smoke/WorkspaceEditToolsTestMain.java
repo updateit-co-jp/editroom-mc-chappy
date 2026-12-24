@@ -89,6 +89,7 @@ public final class WorkspaceEditToolsTestMain {
         checkRemovedAlias(scope, project);
         checkConcurrentEdits(scope, project);
         checkFileMetadata(scope, project);
+        checkResultSize(scope, project);
         System.out.println("WORKSPACE EDIT TOOLS TEST PASSED");
     }
 
@@ -297,6 +298,84 @@ public final class WorkspaceEditToolsTestMain {
         try (var files = Files.list(project)) {
             require(files.noneMatch(path -> path.toString().endsWith(".codex-edit")), "edit temp files must be removed");
         }
+    }
+
+    /** A result over the 4 MiB input limit is refused, so every saved file can be edited again. */
+    private static void checkResultSize(ProjectScope scope, Path project) throws Exception {
+        int limit = 4 * 1024 * 1024;
+        Path file = project.resolve("size.txt");
+        String path = "project/size.txt";
+
+        // Exactly at the limit is saved and stays editable; one more byte is refused.
+        Files.writeString(file, "x".repeat(limit - 2) + "AB");
+        require(success(edit(scope, path, edit("AB", "CD"), null)), "a result of exactly 4 MiB must be saved");
+        require(success(edit(scope, path, edit("CD", "EF"), null)), "a saved 4 MiB file must be editable again");
+        refuseSize(scope, file, path, null, edit("EF", "EFG"));
+
+        // Many replacements, each small: 0.75 MiB would become 4.5 MiB.
+        Files.writeString(file, "TOKEN------\n".repeat(65_536));
+        refuseSize(scope, file, path, null, all("TOKEN", "T".repeat(65)));
+        require(success(edit(scope, path, all("TOKEN", "T".repeat(8)), null))
+                && Files.size(file) == 65_536L * 15, "a large replaceAll within the limit must still work");
+
+        // The estimate must not overflow int: 65,536 x 200,000 characters.
+        Files.writeString(file, "TOKEN------\n".repeat(65_536));
+        refuseSize(scope, file, path, null, all("TOKEN", "T".repeat(200_000)));
+
+        // An intermediate text over the limit is refused even if a later edit would shrink it.
+        refuseSize(scope, file, path, null, List.of(all("TOKEN", "T".repeat(65)), all("T".repeat(65), "t")));
+
+        // The characters fit but their bytes do not: 3 bytes each in UTF-8, 2 in MS932 and EUC-JP.
+        for (Charset charset : List.of(StandardCharsets.UTF_8, MS932, EUC_JP)) {
+            int chars = limit / "日".getBytes(charset).length + 1;
+            Files.write(file, ("日本語\n" + "a".repeat(chars)).getBytes(charset));
+            refuseSize(scope, file, path, charset, all("a", "日"));
+            require(success(explicitEdit(scope, path, edit("日本語", "本日"), p -> charset))
+                    && Arrays.equals(Files.readAllBytes(file), ("本日\n" + "a".repeat(chars)).getBytes(charset)),
+                    charset + " must stay editable after a refused edit");
+
+            // The same holds between edits, even if a later edit shrinks the text again.
+            Files.write(file, "a".repeat(chars).getBytes(charset));
+            refuseSize(scope, file, path, charset, List.of(all("a", "日"), all("日", "b")));
+            // An intermediate text of at most 4 MiB is fine, also with characters the encoding lacks.
+            Files.write(file, "a".repeat(1_000).getBytes(charset));
+            require(success(WorkspaceEditTools.execute(scope, WorkspaceEditTools.EDIT_FILE, Map.of("path", path,
+                    "edits", List.of(all("a", "日😀"), all("日😀", "b"))), null, (p, bytes) -> charset))
+                    && Arrays.equals(Files.readAllBytes(file), "b".repeat(1_000).getBytes(charset)),
+                    charset + " must allow a small intermediate text");
+        }
+
+        // The BOM counts towards the limit.
+        byte[] mark = { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF };
+        Files.write(file, concat(mark, ("x".repeat(limit - 4) + "A").getBytes(StandardCharsets.UTF_8)));
+        require(success(edit(scope, path, edit("A", "B"), null)), "4 MiB including the BOM must be saved");
+        refuseSize(scope, file, path, null, edit("B", "BC"));
+    }
+
+    private static void refuseSize(ProjectScope scope, Path file, String path, Charset charset,
+            Map<String, Object> edit) throws Exception {
+        refuseSize(scope, file, path, charset, List.of(edit));
+    }
+
+    private static void refuseSize(ProjectScope scope, Path file, String path, Charset charset,
+            List<Map<String, Object>> edits) throws Exception {
+        byte[] before = Files.readAllBytes(file);
+        // A replaced file would get a new key (inode) and lose this old time.
+        Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(1_000_000_000_000L));
+        var attributes = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class);
+        var result = WorkspaceEditTools.execute(scope, WorkspaceEditTools.EDIT_FILE,
+                Map.of("path", path, "edits", edits), null, (p, bytes) -> charset);
+        require(!success(result) && text(result).contains("exceed 4 MiB")
+                && text(result).contains("The file was not changed"), "an oversized result must be refused: " + text(result));
+        var after = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class);
+        require(Arrays.equals(before, Files.readAllBytes(file))
+                && attributes.lastModifiedTime().equals(after.lastModifiedTime())
+                && java.util.Objects.equals(attributes.fileKey(), after.fileKey()),
+                "an oversized result must leave the file untouched");
+    }
+
+    private static Map<String, Object> all(String oldText, String newText) {
+        return Map.of("oldText", oldText, "newText", newText, "replaceAll", true);
     }
 
     private static void write(Path path, String value) {

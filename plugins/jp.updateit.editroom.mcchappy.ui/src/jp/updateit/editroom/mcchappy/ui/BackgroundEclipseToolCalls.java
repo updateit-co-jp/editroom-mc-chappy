@@ -69,6 +69,12 @@ final class BackgroundEclipseToolCalls {
     }
 
     static Path scopedPath(String raw, ProjectScope scope) {
+        Path path = scopedPathBeforeNormalization(raw, scope);
+        return path == null ? null : path.normalize();
+    }
+
+    /** Retain all path components for callers that must reject link traversal before normalizing. */
+    static Path scopedPathBeforeNormalization(String raw, ProjectScope scope) {
         if (raw == null || raw.isBlank() || raw.length() > 4_096
                 || scope == null || scope.workspaceRoot() == null) {
             return null;
@@ -86,11 +92,11 @@ final class BackgroundEclipseToolCalls {
                 }
                 if (slashPath.startsWith(project.name() + "/")) {
                     return project.path().resolve(slashPath.substring(project.name().length() + 1))
-                            .toAbsolutePath().normalize();
+                            .toAbsolutePath();
                 }
             }
             return (given.isAbsolute() ? given : scope.workspaceRoot().resolve(given))
-                    .toAbsolutePath().normalize();
+                    .toAbsolutePath();
         } catch (RuntimeException invalid) {
             return null;
         }

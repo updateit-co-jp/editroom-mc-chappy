@@ -13,10 +13,14 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.UserDefinedFileAttributeView;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
@@ -38,6 +42,12 @@ public final class WorkspaceEditTools {
     public static final String NAMESPACE = "eclipse_edit";
     public static final String EDIT_FILE = "edit_file";
     private static final long MAX_FILE_BYTES = 4L * 1024L * 1024L;
+    // Bound alternate streams / extended attributes just like file content.
+    private static final int MAX_ATTRIBUTE_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_ATTRIBUTES = 256;
+    // macOS itself assigns these; applications can neither copy nor remove them.
+    // Comparing them would refuse ordinary edits, so leave them to the system.
+    private static final Set<String> SYSTEM_ATTRIBUTES = Set.of("com.apple.provenance", "com.apple.macl");
     private static final int MAX_EDITS = 50;
     private static final int MAX_TEXT = 200_000;
     private static final Charset MS932 = Charset.forName("windows-31j");
@@ -66,7 +76,9 @@ public final class WorkspaceEditTools {
                         + "Only files inside the selected Working projects can be edited. No shell, no approval.",
                 "tools", List.of(Map.of("type", "function", "name", EDIT_FILE, "deferLoading", false,
                         "description", "Edit an existing text file by exact literal replacements, applied in order "
-                                + "and written atomically in the file's original encoding. Use this instead of "
+                                + "and written atomically in the file's original encoding. Known hard-linked files "
+                                + "are refused. User-defined attributes are retained where exposed by the filesystem. "
+                                + "Use this instead of "
                                 + "apply_patch, PowerShell or encoding conversions for any file that is not plain "
                                 + "UTF-8 (for example Shift_JIS/MS932 .java or .properties files); it also works "
                                 + "for UTF-8 files. Read the file with read_file first to copy oldText exactly.",
@@ -402,19 +414,32 @@ public final class WorkspaceEditTools {
      */
     private static boolean replaceUnchanged(Path requested, Path path, byte[] original, byte[] content)
             throws IOException {
+        if (!sameContent(path, original) || !sameTarget(requested, path)) {
+            return false;
+        }
+        requireSingleKnownLink(path);
+        Map<String, byte[]> attributes = userAttributes(path);
         Path temporary = Files.createTempFile(path.getParent(), "." + path.getFileName(), ".codex-edit");
         try {
             Files.write(temporary, content);
-            try {
-                // Keep e.g. the executable bit of scripts on macOS/Linux.
-                Files.setPosixFilePermissions(temporary, Files.getPosixFilePermissions(path));
-            } catch (UnsupportedOperationException | IOException windows) {
-                // DOS attributes are not carried over; Windows has no permission bits to lose here.
+            copyUserAttributes(temporary, attributes);
+            if (Files.getFileStore(path).supportsFileAttributeView(PosixFileAttributeView.class)) {
+                // Do not silently lose permissions if reading or copying them fails.
+                var source = Files.readAttributes(path, java.nio.file.attribute.PosixFileAttributes.class);
+                var target = Files.getFileAttributeView(temporary, PosixFileAttributeView.class);
+                var initial = target.readAttributes();
+                if (!initial.group().equals(source.group())) target.setGroup(source.group());
+                if (!initial.owner().equals(source.owner())) target.setOwner(source.owner());
+                target.setPermissions(source.permissions());
             }
             // The original target can still exist after a link was removed or renamed.
             if (!sameContent(path, original) || !sameTarget(requested, path)) {
                 return false;
             }
+            if (!sameUserAttributes(attributes, userAttributes(path))) {
+                throw new IOException("File attributes changed during editing. The file was not changed.");
+            }
+            requireSingleKnownLink(path);
             try {
                 Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException unsupported) {
@@ -424,6 +449,78 @@ public final class WorkspaceEditTools {
         } finally {
             Files.deleteIfExists(temporary);
         }
+    }
+
+    /**
+     * Unix providers expose the inode's link count. Updating just one name by
+     * renaming a temporary file would silently separate it from the others.
+     * The portable Windows provider does not expose a link count; do not
+     * pretend that a fileKey (its inode-like identity) alone gives this information.
+     */
+    private static void requireSingleKnownLink(Path path) throws IOException {
+        if (Files.getFileStore(path).supportsFileAttributeView("unix")) {
+            Object links = Files.getAttribute(path, "unix:nlink");
+            if (!(links instanceof Number count) || count.longValue() != 1) {
+                throw new IOException("Cannot atomically edit a file with multiple hard links. The file was not changed.");
+            }
+        }
+    }
+
+    /** Snapshot only the attributes exposed by the standard user-defined view. */
+    private static Map<String, byte[]> userAttributes(Path path) throws IOException {
+        if (!Files.getFileStore(path).supportsFileAttributeView(UserDefinedFileAttributeView.class)) {
+            return Map.of();
+        }
+        var view = Files.getFileAttributeView(path, UserDefinedFileAttributeView.class);
+        List<String> names = editableAttributes(view.list());
+        if (names.size() > MAX_ATTRIBUTES) {
+            throw new IOException("Too many user-defined file attributes. The file was not changed.");
+        }
+        Map<String, byte[]> attributes = new LinkedHashMap<>();
+        int remaining = MAX_ATTRIBUTE_BYTES;
+        for (String name : names) {
+            int size = view.size(name);
+            if (size < 0 || size > remaining) {
+                throw new IOException("File attributes exceed the native edit limit. The file was not changed.");
+            }
+            ByteBuffer bytes = ByteBuffer.allocate(size);
+            if (view.read(name, bytes) != size || view.size(name) != size) {
+                throw new IOException("File attribute changed while reading it. The file was not changed.");
+            }
+            attributes.put(name, bytes.array());
+            remaining -= size;
+        }
+        return attributes;
+    }
+
+    static List<String> editableAttributes(List<String> names) {
+        return names.stream().filter(name -> !SYSTEM_ATTRIBUTES.contains(name)).toList();
+    }
+
+    private static void copyUserAttributes(Path target, Map<String, byte[]> attributes) throws IOException {
+        if (!Files.getFileStore(target).supportsFileAttributeView(UserDefinedFileAttributeView.class)) {
+            if (!attributes.isEmpty()) {
+                throw new IOException("File attributes cannot be copied. The file was not changed.");
+            }
+            return;
+        }
+        var view = Files.getFileAttributeView(target, UserDefinedFileAttributeView.class);
+        for (String existing : editableAttributes(view.list())) {
+            if (!attributes.containsKey(existing)) view.delete(existing);
+        }
+        for (var attribute : attributes.entrySet()) {
+            if (view.write(attribute.getKey(), ByteBuffer.wrap(attribute.getValue())) != attribute.getValue().length) {
+                throw new IOException("File attribute could not be copied completely. The file was not changed.");
+            }
+        }
+        if (!sameUserAttributes(attributes, userAttributes(target))) {
+            throw new IOException("File attributes could not be preserved. The file was not changed.");
+        }
+    }
+
+    private static boolean sameUserAttributes(Map<String, byte[]> left, Map<String, byte[]> right) {
+        return left.keySet().equals(right.keySet()) && left.entrySet().stream()
+                .allMatch(entry -> Arrays.equals(entry.getValue(), right.get(entry.getKey())));
     }
 
     /** A deleted file counts as changed, so that saving does not bring it back. */

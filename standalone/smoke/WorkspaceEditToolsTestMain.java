@@ -88,6 +88,7 @@ public final class WorkspaceEditToolsTestMain {
         checkOutsideChanges(scope, project);
         checkRemovedAlias(scope, project);
         checkConcurrentEdits(scope, project);
+        checkFileMetadata(scope, project);
         System.out.println("WORKSPACE EDIT TOOLS TEST PASSED");
     }
 
@@ -241,6 +242,61 @@ public final class WorkspaceEditToolsTestMain {
         var locks = WorkspaceEditTools.class.getDeclaredField("LOCKS");
         locks.setAccessible(true);
         require(((Map<?, ?>) locks.get(null)).isEmpty(), "file locks must be released");
+    }
+
+    /** Native tool entry point must not silently sever a hard link or discard a user attribute. */
+    private static void checkFileMetadata(ProjectScope scope, Path project) throws Exception {
+        Path file = Files.writeString(project.resolve("metadata.txt"), "old");
+        var store = Files.getFileStore(file);
+        if (store.supportsFileAttributeView("unix")) {
+            Path peer = Files.createLink(project.resolve("peer.txt"), file);
+            var refused = edit(scope, "project/metadata.txt", edit("old", "new"), null);
+            require(!success(refused) && text(refused).contains("hard links"),
+                    "detected hard links must be refused: " + refused);
+            require(Files.isSameFile(file, peer) && Files.readString(peer).equals("old")
+                    && Files.readString(file).equals("old"), "neither hard-linked name may change");
+            Files.delete(peer);
+            var linkedDuringEdit = edit(scope, "project/metadata.txt", edit("old", "new"), path -> {
+                try { Files.createLink(peer, path); }
+                catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
+                return null;
+            });
+            require(!success(linkedDuringEdit) && Files.isSameFile(file, peer)
+                    && Files.readString(peer).equals("old"), "new hard link during editing must not be detached");
+            Files.delete(peer);
+            System.out.println("HARD LINK PRESERVATION TEST PASSED");
+        } else {
+            System.out.println("HARD LINK PRESERVATION TEST SKIPPED: link count not exposed by provider");
+        }
+        boolean supportsAttributes = store.supportsFileAttributeView(java.nio.file.attribute.UserDefinedFileAttributeView.class);
+        var fileView = Files.getFileAttributeView(file, java.nio.file.attribute.UserDefinedFileAttributeView.class);
+        if (supportsAttributes) {
+            fileView.write("reviewfixture", java.nio.ByteBuffer.wrap(new byte[] {0, 1, (byte) 0xfe}));
+            fileView.write("empty", java.nio.ByteBuffer.allocate(0));
+        }
+        require(WorkspaceEditTools.editableAttributes(List.of("com.apple.provenance", "com.apple.quarantine",
+                "com.apple.macl", "reviewfixture")).equals(List.of("com.apple.quarantine", "reviewfixture")),
+                "only attributes managed by macOS may be excluded");
+        boolean supportsPosix = store.supportsFileAttributeView(java.nio.file.attribute.PosixFileAttributeView.class);
+        var mode = java.nio.file.attribute.PosixFilePermissions.fromString("rwx------");
+        if (supportsPosix) Files.setPosixFilePermissions(file, mode);
+        var result = edit(scope, "project/metadata.txt", edit("old", "new"), null);
+        require(success(result) && Files.readString(file).equals("new"), "normal file edit: " + result);
+        if (supportsAttributes) {
+            var updated = Files.getFileAttributeView(file, java.nio.file.attribute.UserDefinedFileAttributeView.class);
+            java.nio.ByteBuffer data = java.nio.ByteBuffer.allocate(3);
+            require(updated.read("reviewfixture", data) == 3
+                    && Arrays.equals(data.array(), new byte[] {0, 1, (byte) 0xfe})
+                    && updated.list().contains("empty") && updated.size("empty") == 0,
+                    "binary and empty user attributes must survive atomic replacement");
+            System.out.println("USER-DEFINED FILE ATTRIBUTE TEST PASSED");
+        } else {
+            System.out.println("USER-DEFINED FILE ATTRIBUTE TEST SKIPPED: unsupported by provider");
+        }
+        if (supportsPosix) require(Files.getPosixFilePermissions(file).equals(mode), "executable bits must survive");
+        try (var files = Files.list(project)) {
+            require(files.noneMatch(path -> path.toString().endsWith(".codex-edit")), "edit temp files must be removed");
+        }
     }
 
     private static void write(Path path, String value) {

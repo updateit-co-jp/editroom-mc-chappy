@@ -32,6 +32,7 @@ public final class SvnToolCallsTestMain {
             reject(scope,"status",Map.of("path",file.toString(),"url","^/"),false,"unsupported");
             reject(scope,"commit",Map.of("paths",List.of(file.toString()),"message","test","url","^/"),false,"unsupported");
             checkCommitPaths(scope,project,file);
+            checkCliFileExternals(scope,project,file);
             SvnCallRegistry closed=new SvnCallRegistry();closed.cancelAll();
             Object response=SvnToolCalls.handle(scope,false,closed,request("log",Map.of("path",file.toString()))).get(2,TimeUnit.SECONDS);
             if(!Boolean.FALSE.equals(((Map<?,?>)response).get("success")))throw new AssertionError("closed turn accepted a tool");
@@ -118,6 +119,37 @@ public final class SvnToolCallsTestMain {
             prefs.setValue(PreferenceConstants.SVN_BACKEND,"");
         }
         System.out.println("SVN COMMIT LINK PATH / PARENT LINK / PATH RECHECK / EXPLICIT FILE / DELETE / SCOPE TESTS PASSED");
+    }
+    /** Use the independent XML file-external attribute emitted by svn status --xml. No SVN tool is invoked. */
+    private static void checkCliFileExternals(ProjectScope scope,Path project,Path file) throws Exception {
+        record Case(String item,String props,String attributes,boolean external,boolean switched,boolean accepted) { }
+        var cases=List.of(
+                new Case("modified","none","",false,false,true),
+                new Case("modified","none"," file-external='false'",false,false,true),
+                new Case("modified","none"," file-external='true'",true,false,false),
+                new Case("normal","modified"," file-external='true'",true,false,false),
+                new Case("external","none","",true,false,false),
+                new Case("modified","none"," switched='true'",false,true,false),
+                new Case("modified","none"," switched='true' file-external='true'",true,true,false));
+        var context=new SvnExecutionContext(()->false,Instant.now().plusSeconds(30),(url,realm)->null,path->java.nio.charset.StandardCharsets.UTF_8);
+        for(var test:cases) {
+            String xml="<status><target path='a.txt'><entry path='a.txt'><wc-status item='"+test.item()
+                    +"' props='"+test.props()+"' revision='1'"+test.attributes()+"/></entry></target></status>";
+            var state=(SvnResult.StatusResult)SvnCliXmlParser.parse(SvnOperation.STATUS,
+                    xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var entry=state.entries().getFirst();
+            if(entry.external()!=test.external()||entry.switched()!=test.switched())
+                throw new AssertionError("CLI XML external or switched flag: "+test);
+            try {
+                SvnCommitGuard.validate(scope,List.of(file),(request,c)->request.request().operation()==SvnOperation.STATUS
+                        ?state:mockRead(project,request),context);
+                if(!test.accepted())throw new AssertionError("Guard accepted external or switched target: "+test);
+            } catch(SvnToolException rejected) {
+                if(test.accepted()||!rejected.getMessage().contains("unsupported or conflicted status"))
+                    throw new AssertionError("Unexpected rejection: "+test,rejected);
+            }
+        }
+        System.out.println("SVN CLI FILE EXTERNAL XML / COMMIT GUARD TESTS PASSED (7 cases)");
     }
     private static SvnResult mockRead(Path project,SvnResolvedRequest request) {
         String path=request.path().toString();

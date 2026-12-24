@@ -76,7 +76,7 @@ final class CodexPlugin {
             }
             return "codex.historyTimeoutSeconds".equals(key) ? 180 : 60;
         }
-        @Override public boolean getBoolean(String key) { return false; }
+        @Override public boolean getBoolean(String key) { return "codex.svn.allowCommit".equals(key) && Boolean.parseBoolean(values.get(key)); }
         @Override public void setValue(String key, String value) { values.put(key, value); }
     };
     static CodexPlugin requireDefault() { return INSTANCE; }

@@ -6,6 +6,8 @@ isolated SVN repository and two working-copy projects outside the Eclipse
 workspace. Runs the actual Workbench twice to verify persisted comparisons.
 The local App Server fixture executes real child processes and never supplies
 fileChange items or turn diffs. No product source is transformed or substituted.
+Checks the SWT transcript only (the test turns the WebView off itself); the WebView
+is covered by verify-native-web-transcript.py. Needs a window manager on the display.
 """
 from pathlib import Path
 import argparse
@@ -75,6 +77,7 @@ config = {"workspace": str(workspace), "checkout": str(checkout), "svn": str(Pat
 (state / "config.json").write_text(json.dumps(config, ensure_ascii=False))
 fixture = ROOT / "standalone/native/mock-native-shell-server.py"
 source = ROOT / "standalone/native/NativeShellChangesAcceptance.java"
+helper = ROOT / "standalone/native/jp/updateit/editroom/mcchappy/ui/NativeInlineDiffLinks.java"
 server = run / "native-codex"
 server.write_text("#!/bin/sh\nexec " + shlex.quote(shutil.which("python3")) + " " + shlex.quote(str(fixture)) + ' "$@"\n')
 server.chmod(0o755)
@@ -105,7 +108,7 @@ classes = run / "test-classes"
 classes.mkdir()
 classpath = os.pathsep.join(str(path) for path in (runtime / "plugins").glob("*.jar"))
 compiled = subprocess.run(["javac", "--release", "21", "-encoding", "UTF-8", "-cp", classpath,
-                           "-d", str(classes), str(source)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                           "-d", str(classes), str(source), str(helper)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 (output / "native-compile.txt").write_text(compiled.stdout)
 if compiled.returncode:
     print(compiled.stdout)
@@ -135,6 +138,7 @@ launcher_args = ["-jar", str(launcher), "-install", str(runtime), "-configuratio
 (output / "native-inputs.json").write_text(json.dumps({"p2": str(args.p2.resolve()),
     "p2_sha256": hashlib.sha256(args.p2.read_bytes()).hexdigest(), "bundles": manifest_records,
     "test_source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+    "helper_source_sha256": hashlib.sha256(helper.read_bytes()).hexdigest(),
     "fixture_source_sha256": hashlib.sha256(fixture.read_bytes()).hexdigest(),
     "runner_source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
     "temporary_run": str(run), "projects": projects, "command": command + launcher_args}, indent=2) + "\n")

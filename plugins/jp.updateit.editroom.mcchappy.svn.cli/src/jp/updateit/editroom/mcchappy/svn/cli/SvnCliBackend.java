@@ -110,6 +110,8 @@ public final class SvnCliBackend implements SvnManagedBackend {
         SvnExecutionContext context() {return context;}
         SvnCliProcess.Output run(SvnResolvedRequest resolved) throws SvnToolException {
             SvnRequest r=resolved.request();
+            if(r.operation()==SvnOperation.COMMIT)
+                for(Path path:resolved.paths()) SvnCommitGuard.requireNonLinkedPath(path);
             List<String> args=SvnCliArguments.build(resolved,cwd);
             SvnCliProcess.Output output=SvnCliProcess.run(executable,args,cwd,context,credentials,certificate(executable));
             String errors=new String(output.stderr(),StandardCharsets.UTF_8);

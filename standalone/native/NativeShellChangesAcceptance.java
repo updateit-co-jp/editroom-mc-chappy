@@ -69,6 +69,8 @@ public final class NativeShellChangesAcceptance implements IApplication {
         var preferences = CodexPlugin.requireDefault().getPreferenceStore();
         preferences.setValue(PreferenceConstants.RUNTIME_MODE, PreferenceConstants.RUNTIME_MODE_EXISTING);
         preferences.setValue(PreferenceConstants.EXECUTABLE, System.getProperty("codex.native.executable"));
+        // Links and clicks are checked in the SWT transcript; verify-native-web-transcript.py covers the WebView.
+        preferences.setValue(PreferenceConstants.CHAT_WEB_VIEW_ENABLED, false);
         preferences.setValue(PreferenceConstants.CONTEXT_MODE_ENABLED, false);
         preferences.setValue(PreferenceConstants.ECLIPSE_TOOLS_ENABLED, false);
         preferences.setValue(PreferenceConstants.UI_LANGUAGE, PreferenceConstants.UI_LANGUAGE_ENGLISH);
@@ -146,6 +148,7 @@ public final class NativeShellChangesAcceptance implements IApplication {
         results.add("Installed Codex UI=" + CodexPlugin.pluginVersion());
         results.add("Transport=actual service/JSON-RPC; real SVN child process; fileChange/turn diff deliberately absent");
         await("control connection", () -> CodexPlugin.requireDefault().service().isConnected());
+        check("the SWT transcript is the visible conversation display", ui(() -> text().isVisible()));
         var scope = WorkspaceProjectScope.resolve(CodexPlugin.requireDefault().getPreferenceStore());
         check("All open projects includes two physical project roots outside the workspace",
                 !scope.restricted() && scope.projects().size() == 2 && scope.projects().stream()
@@ -158,7 +161,11 @@ public final class NativeShellChangesAcceptance implements IApplication {
             check("actual Workbench restart restores six A entries and one B entry",
                     CodexPlugin.requireDefault().fileChanges().filesForTurn(THREAD, TURN_A).files().size() == 6
                             && CodexPlugin.requireDefault().fileChanges().filesForTurn(THREAD, TURN_B).files().size() == 1);
-            if (ui(() -> turnLinkCount(TURN_A)) == 6) {
+            boolean restoredLinks = ui(() -> linksMatch(TURN_A, fileSpecs()));
+            check("actual Workbench restart restores six request A comparison links", restoredLinks);
+            check("actual Workbench restart restores one request B comparison link",
+                    ui(() -> linksMatch(TURN_B, fileSpecs().subList(0, 1))));
+            if (restoredLinks) {
                 compareFile(TURN_A, 0, "before", "afterA", "native-restored-compare.png");
                 compareFile(TURN_A, 4, "before", "afterA", "native-restored-compare-utf8.png");
             } else results.add("SKIP restored request A click: its six saved links are absent (restart assertions failed)");
@@ -173,11 +180,11 @@ public final class NativeShellChangesAcceptance implements IApplication {
                 .resolve("NativeServer/untouched-local.txt")).equals("pre-existing local change\n"));
         check("command-only execution populates six cumulative Changed files rows", ui(() -> table().getItemCount()) == 6);
         check("six unique project-relative paths and M markers, excluding untouched dirty file", ui(this::correctRows));
-        check("request A has six actual registered comparison links", ui(() -> turnLinkCount(TURN_A)) == 6);
+        check("request A has six actual registered comparison links", ui(() -> linksMatch(TURN_A, fileSpecs())));
         check("empty event index is never labelled no files changed", ui(() ->
                 !((Label) field(view, "changedFilesLabel")).getText().contains("no files changed")));
         screenshot("native-shell-results-A.png");
-        if (ui(() -> turnLinkCount(TURN_A)) == 6) {
+        if (ui(() -> linksMatch(TURN_A, fileSpecs()))) {
             compareFile(TURN_A, 0, "before", "afterA", "native-shell-compare-A.png");
             compareFile(TURN_A, 4, "before", "afterA", "native-shell-compare-A-utf8.png");
         } else results.add("SKIP request A click: its six comparison links are absent (collection assertion failed)");
@@ -187,11 +194,12 @@ public final class NativeShellChangesAcceptance implements IApplication {
         check("cumulative list stays at six while request B has one recorded entry",
                 ui(() -> table().getItemCount()) == 6
                         && CodexPlugin.requireDefault().fileChanges().filesForTurn(THREAD, TURN_B).files().size() == 1);
-        check("request B has one actual comparison link", ui(() -> turnLinkCount(TURN_B)) == 1);
-        if (ui(() -> turnLinkCount(TURN_B)) == 1) {
+        boolean linkB = ui(() -> linksMatch(TURN_B, fileSpecs().subList(0, 1)));
+        check("request B has one actual comparison link", linkB);
+        if (linkB) {
             compareFile(TURN_B, 0, "afterA", "afterB", "native-shell-compare-B.png");
         } else results.add("SKIP request B click: its comparison link is absent (collection assertion failed)");
-        if (ui(() -> turnLinkCount(TURN_A)) == 6) {
+        if (ui(() -> linksMatch(TURN_A, fileSpecs()))) {
             compareFile(TURN_A, 0, "before", "afterA", "native-shell-compare-earlier.png");
             check("request A compare is immutable while disk is request B", diskMatches("afterA", true));
         } else results.add("SKIP earlier request A click: its links remain absent");
@@ -261,40 +269,21 @@ public final class NativeShellChangesAcceptance implements IApplication {
     }
     private static String string(Map<String, Object> map, String key) { return JsonValues.string(map.get(key)); }
 
-    private Object blockForTurn(String turn) throws Exception {
-        Object renderer = field(view, "chatRenderer");
-        for (Object block : ((Map<?, ?>) field(renderer, "fileChangeBlocks")).values())
-            if (turn.equals(field(block, "turnId"))) return block;
-        return null;
+    /** The displayed [Diff] buttons must be exactly these files, one each. */
+    private boolean linksMatch(String turn, List<Map<String, Object>> specs) throws Exception {
+        var expected = specs.stream().map(spec -> Path.of(string(spec, "path"))).sorted().toList();
+        var actual = NativeInlineDiffLinks.forTurn(view, turn).stream().map(NativeInlineDiffLinks.Link::file).sorted().toList();
+        return actual.equals(expected);
     }
 
-    private int turnLinkCount(String turn) throws Exception {
-        Object block = blockForTurn(turn);
-        if (block == null) return 0;
-        int start = (Integer) field(block, "start"), end = start + (Integer) field(block, "length");
-        int count = 0;
-        for (Object action : (List<?>) field(field(view, "chatRenderer"), "textActions")) {
-            int offset = (Integer) field(action, "start");
-            String label = (String) field(action, "label");
-            if (offset >= start && offset < end && !label.startsWith("[")) count++;
-        }
-        return count;
-    }
-
-    private int linkOffset(String turn, String label) throws Exception {
-        Object block = blockForTurn(turn);
-        if (block == null) throw new AssertionError("No recorded change block for " + turn);
-        int start = (Integer) field(block, "start"), end = start + (Integer) field(block, "length");
-        for (Object action : (List<?>) field(field(view, "chatRenderer"), "textActions")) {
-            int offset = (Integer) field(action, "start");
-            if (offset >= start && offset < end && label.equals(field(action, "label"))) return offset;
-        }
-        throw new AssertionError("No comparison action for " + turn + " / " + label);
+    private NativeInlineDiffLinks.Link link(String turn, Path file) throws Exception {
+        for (var link : NativeInlineDiffLinks.forTurn(view, turn)) if (link.file().equals(file)) return link;
+        throw new AssertionError("No comparison link for " + turn + " / " + file);
     }
 
     private void compareFile(String turn, int fileIndex, String beforeKey, String afterKey, String image) throws Exception {
         var spec = fileSpecs().get(fileIndex);
-        clickTurnFile(turn, string(spec, "relative"));
+        clickTurnFile(turn, Path.of(string(spec, "path")));
         await("actual Compare opens for " + turn, () -> uiValue(() -> page().getActiveEditor() != null
                 && page().getActiveEditor().getEditorInput() instanceof CompareEditorInput input
                 && input.getCompareResult() instanceof ICompareInput));
@@ -326,7 +315,7 @@ public final class NativeShellChangesAcceptance implements IApplication {
         ui(() -> { dialog.close(); return null; });
     }
 
-    private void clickTurnFile(String turn, String label) throws Exception {
+    private void clickTurnFile(String turn, Path file) throws Exception {
         ui(() -> {
             page().setEditorAreaVisible(true);
             page().activate(view);
@@ -337,7 +326,7 @@ public final class NativeShellChangesAcceptance implements IApplication {
         Thread.sleep(150); // Native layout only; no mutation is delayed for the collector.
         ui(() -> {
             StyledText widget = text();
-            int at = linkOffset(turn, label);
+            int at = link(turn, file).offset();
             widget.setFocus(); widget.setSelection(at); widget.showSelection();
             Point location = widget.getLocationAtOffset(at);
             widget.setTopPixel(Math.max(0, widget.getTopPixel() + location.y - widget.getClientArea().height / 2));
@@ -346,15 +335,16 @@ public final class NativeShellChangesAcceptance implements IApplication {
         Thread.sleep(100);
         Point target = ui(() -> {
             StyledText widget = text();
-            int at = linkOffset(turn, label);
+            var link = link(turn, file);
+            int at = link.offset();
             Point location = widget.getLocationAtOffset(at);
             Point local = new Point(location.x + 5, location.y + widget.getLineHeight(at) / 2);
             if (!widget.getClientArea().contains(local)) throw new AssertionError("Comparison link outside viewport");
             int hit = widget.getOffsetAtLocation(local);
-            if (hit < at || hit >= at + label.length()) throw new AssertionError("Native hit missed comparison link");
+            if (hit < at || hit >= at + link.label().length()) throw new AssertionError("Native hit missed comparison link");
             Point screen = widget.toDisplay(local);
             display.setCursorLocation(screen);
-            results.add("Native comparison click " + turn + " at=" + screen + " offset=" + hit);
+            results.add("Native comparison click " + turn + " " + file.getFileName() + " at=" + screen + " offset=" + hit);
             return screen;
         });
         Thread.sleep(100);

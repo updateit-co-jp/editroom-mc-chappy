@@ -59,12 +59,19 @@ final class SvnToolCalls {
         return response;
     }
     static Path resolve(ProjectScope scope,String raw,boolean write) throws Exception {
-        Path path=BackgroundEclipseToolCalls.scopedPath(raw,scope);
+        Path path=write?BackgroundEclipseToolCalls.scopedPathBeforeNormalization(raw,scope):BackgroundEclipseToolCalls.scopedPath(raw,scope);
         if(path==null || !(write?scope.allowsWrite(path):scope.allowsWorkspaceRead(path)))throw new SvnToolException("SVN path is outside the turn's project scope");
+        if(write) {
+            // Keep the explicit commit path; canonicalizing links would silently select their targets.
+            SvnCommitGuard.requireNonLinkedPath(path);
+            Path normalized=path.normalize();
+            SvnCommitGuard.requireNonLinkedPath(normalized);
+            return normalized;
+        }
         Path ancestor=path;List<Path> missing=new ArrayList<>();
         while(!Files.exists(ancestor,java.nio.file.LinkOption.NOFOLLOW_LINKS)) {missing.add(ancestor.getFileName());ancestor=ancestor.getParent();if(ancestor==null)throw new SvnToolException("Missing SVN path");}
         Path real=ancestor.toRealPath();for(int i=missing.size()-1;i>=0;i--)real=real.resolve(missing.get(i));
-        if(!(write?scope.allowsWrite(real):scope.allowsWorkspaceRead(real)))throw new SvnToolException("SVN link target is outside the turn's project scope");
+        if(!scope.allowsWorkspaceRead(real))throw new SvnToolException("SVN link target is outside the turn's project scope");
         return real;
     }
     private static Map<String,Object> reply(boolean success,String text) {return Map.of("success",success,"contentItems",List.of(Map.of("type","inputText","text",text==null?"SVN operation failed":text)));}

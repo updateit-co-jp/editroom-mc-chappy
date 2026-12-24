@@ -130,6 +130,7 @@ public final class SvnBackendAvailabilityTestMain {
             require(adapter.cancelled.get() == 1, "native operation not cancelled");
         }
         checkDirectories(context);
+        checkMissing(context);
         checkUncommitted(context);
         checkEmptyAndBinary(context);
         checkByteDiff(context);
@@ -183,6 +184,26 @@ public final class SvnBackendAvailabilityTestMain {
             }
         }
         System.out.println("PASS SVN directory diff, status, info and list with the adapter's real node kind");
+    }
+    private static void checkMissing(SvnExecutionContext context) throws Exception {
+        JhlClientAdapter adapter = new JhlClientAdapter();
+        SVNProviderPlugin.client = adapter;
+        Path workspace = java.nio.file.Files.createTempDirectory("svn-missing-diff-").toRealPath();
+        try {
+            Path missing = workspace.resolve("missing.txt"), deleted = workspace.resolve("scheduled.txt");
+            adapter.changed = List.of(missing.toFile(), deleted.toFile());
+            adapter.missing = Set.of(missing.toFile());
+            adapter.schedules = Map.of(deleted.toFile(), "delete");
+            require(directoryDiff(missing, context).isEmpty(), "missing path must not look like scheduled deletion");
+            String all = directoryDiff(workspace, context);
+            require(!all.contains(missing.toString()) && all.contains("Deleted: " + deleted), "missing vs deleted folder diff: " + all);
+            require(directoryDiff(deleted, context).contains("Deleted: " + deleted), "scheduled deletion must remain visible");
+            var historical = (SvnResult.DiffResult) run("diff", Map.of("path", missing.toString(), "revisionFrom", "6",
+                    "revisionTo", "7"), missing, context);
+            require(historical != null, "missing working file must not block historical diff");
+        } finally {
+            java.nio.file.Files.deleteIfExists(workspace);
+        }
     }
     /** Added, copied and replaced items, with the answers recorded from the real JavaHL adapter. */
     private static void checkUncommitted(SvnExecutionContext context) throws Exception {
@@ -430,6 +451,7 @@ public final class SvnBackendAvailabilityTestMain {
         /** Rows of a directory status and list; null keeps the single-file fixture. */
         List<java.io.File> changed, deleted = List.of(); List<DirectoryEntry> listed;
         Map<java.io.File, String> schedules = Map.of(), copySources = Map.of();
+        Set<java.io.File> missing = Set.of();
         private boolean insideCopy(java.io.File file) {
             for (java.io.File at = file; at != null; at = at.getParentFile()) if (copySources.containsKey(at)) return true;
             return false;
@@ -437,7 +459,7 @@ public final class SvnBackendAvailabilityTestMain {
         private Info localInfo(java.io.File file) { return new Info(file, schedules.getOrDefault(file, "normal"), copySources.get(file)); }
         private Status localStatus(java.io.File file) {
             String schedule = schedules.get(file);
-            return new Status(file, file.getName().equals("untracked.txt") ? "unversioned" : schedule == null ? file.exists() ? "modified" : "deleted" : schedule.equals("add") ? "added" : "replaced", insideCopy(file));
+            return new Status(file, file.getName().equals("untracked.txt") ? "unversioned" : schedule == null ? file.exists() ? "modified" : missing.contains(file) ? "missing" : "deleted" : schedule.equals("add") ? "added" : schedule.equals("delete") ? "deleted" : "replaced", insideCopy(file));
         }
         public long commit(java.io.File[] files, String message, boolean recurse) {
             commits.incrementAndGet();
@@ -504,7 +526,7 @@ public final class SvnBackendAvailabilityTestMain {
         public Status[] getStatus(java.io.File file, boolean descend, boolean verbose, boolean updates, boolean ignoreExternals, boolean noIgnore, Object callback) {
             if (!ignoreExternals) throw new AssertionError("externals were not excluded");
             if (verbose && deleted.contains(file)) return deleted.stream().map(this::localStatus).toArray(Status[]::new);
-            return changed == null || file.isFile() ? new Status[] {localStatus(file)} : changed.stream().map(this::localStatus).toArray(Status[]::new);
+            return changed == null || file.isFile() || file.getName().endsWith(".txt") ? new Status[] {localStatus(file)} : changed.stream().map(this::localStatus).toArray(Status[]::new);
         }
         public DirectoryEntry[] getList(java.io.File file, Object revision, Object peg, boolean recurse) {
             return listed == null ? new DirectoryEntry[] {new DirectoryEntry()} : listed.toArray(DirectoryEntry[]::new);

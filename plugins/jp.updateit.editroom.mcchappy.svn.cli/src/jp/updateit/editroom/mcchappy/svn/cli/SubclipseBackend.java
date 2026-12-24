@@ -386,6 +386,15 @@ public final class SubclipseBackend implements SvnBackend {
         String from = r.change() == null ? r.revisionFrom() : Long.toString(r.change() > 0 ? r.change() - 1 : -r.change());
         String to = r.change() == null ? r.revisionTo() : Long.toString(r.change() > 0 ? r.change() : -r.change() - 1);
         Object local = localInfo(c, file);
+        // A filesystem deletion without SVN scheduling is "missing", not a
+        // pending repository deletion. svn diff ignores it, including for a direct target.
+        if (!r.summarize() && to == null && !Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            for (Object row : array(call(c.adapter, "getStatus", file, false, true, false, true, false, null))) {
+                context.checkActive();
+                if (file.equals(call(row, "getFile")) && "missing".equals(status(string(row, "getTextStatus"))))
+                    return new DiffResult("");
+            }
+        }
         if (r.summarize()) {
             List<SummaryItem> out = new ArrayList<>();
             for (Object row : array(call(c.adapter, "diffSummarize", call(local, "getUrl"), c.remoteRev(null, "BASE", local),

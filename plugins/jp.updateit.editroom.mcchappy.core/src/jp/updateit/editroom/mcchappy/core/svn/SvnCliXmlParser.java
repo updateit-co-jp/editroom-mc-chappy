@@ -60,7 +60,9 @@ public final class SvnCliXmlParser {
                 List<StatusEntry> out = new ArrayList<>();
                 for(Element e:elements(root,"entry")) {
                     Element w=first(e,"wc-status"), r=first(e,"repos-status"); String item=attr(w,"item");
-                    out.add(new StatusEntry(attr(e,"path"),item,attr(w,"props"),first(w,"lock")!=null,"true".equals(attr(w,"switched")),"external".equals(item),"true".equals(attr(w,"tree-conflicted")),attr(r,"item"),number(w,"revision")));
+                    // Directory externals use item=external; file externals have a separate XML attribute.
+                    boolean external="external".equals(item)||"true".equals(attr(w,"file-external"));
+                    out.add(new StatusEntry(attr(e,"path"),item,attr(w,"props"),first(w,"lock")!=null,"true".equals(attr(w,"switched")),external,"true".equals(attr(w,"tree-conflicted")),attr(r,"item"),number(w,"revision")));
                 }
                 yield new StatusResult(List.copyOf(out));
             }

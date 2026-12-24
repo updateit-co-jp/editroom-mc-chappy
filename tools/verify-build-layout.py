@@ -2240,6 +2240,8 @@ def verify_documentation() -> None:
         "mvnw.cmd -B -ntp clean verify",
         "releng/jp.updateit.editroom.mcchappy.repository/target/repository/",
         "dist/editroom-mc-chappy-update-site-<version>.zip",
+        "https://updateit-co-jp.github.io/editroom-mc-chappy/updates/stable/",
+        "https://updateit-co-jp.github.io/editroom-mc-chappy/updates/preview/",
         "dist/editroom-mc-chappy-dropins-<version>.zip",
         "dist/editroom-mc-chappy-zero-network-installer-<version>.zip",
         "install-macos.command",

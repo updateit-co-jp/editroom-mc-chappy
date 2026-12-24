@@ -20,7 +20,7 @@ Java 21 以上で動く Eclipse IDE が必要です。ビルドの基準は Ecli
 | `editroom-mc-chappy-dropins-1.0.0.zip` | Eclipse を終了し、手動で dropins に展開 |
 | `editroom-mc-chappy-zero-network-installer-1.0.0.zip` | Eclipse を終了し、展開した ZIP の OS 別スクリプトで導入 |
 
-一つの Eclipse にはいずれか一方式で導入してください。方式別の手順は[導入ガイド](https://github.com/updateit-co-jp/editroom-mc-chappy/blob/v1.0.0/docs/install.md)にあります。p2 版ではフォントを選択でき、Dropins 版とオフライン版には同梱されます。Eclipse 上の製品バージョンは `1.0.0.release` です。
+一つの Eclipse にはいずれか一方式で導入してください。方式別の手順は[導入ガイド](https://github.com/updateit-co-jp/editroom-mc-chappy/blob/v1.0.0.release/docs/install.md)にあります。p2 版ではフォントを選択でき、Dropins 版とオフライン版には同梱されます。Eclipse 上の製品バージョンは `1.0.0.release` です。
 
 安定版の JAR にも署名はありません。公式の GitHub Releases から取得し、展開前に ZIP の SHA-256 と同名の `.sha256` ファイルの値が一致することを確認してください。p2 の信頼確認では出所を確認し、全体の検証設定を無効にしないでください。
 

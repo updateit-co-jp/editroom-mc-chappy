@@ -18,7 +18,8 @@ class GuardTest(unittest.TestCase):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.dist = Path(t.name)
-        self.tag = "v1.0.0"
+        self.tag = "v1.0.0.release"
+        self.version = "1.0.0"
         self.notes = self.dist / "notes"
         self.notes.write_text("release notes")
         for role in ("update-site", "dropins", "zero-network-installer"):
@@ -32,7 +33,7 @@ class GuardTest(unittest.TestCase):
             if argv[1] == "api":
                 return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(pages))
             return subprocess.CompletedProcess(argv, 0)
-        draft.create("example/project", self.tag, prerelease, self.notes, self.dist, run)
+        draft.create("example/project", self.tag, self.version, prerelease, self.notes, self.dist, run)
 
     def test_new_is_draft_only(self):
         self.attempt([[]])
@@ -42,7 +43,12 @@ class GuardTest(unittest.TestCase):
         self.assertIn("--verify-tag", self.calls[1])
         self.assertNotIn("--prerelease", self.calls[1])
         self.assertEqual(sum(v.endswith((".zip", ".sha256")) for v in self.calls[1]), 6)
-        self.calls.clear()
+
+    def test_development_keeps_full_archive_label(self):
+        self.version = "1.0.0-dev008"
+        self.tag = "v" + self.version
+        for path in self.dist.glob("*.zip*"):
+            path.rename(path.with_name(path.name.replace("1.0.0", self.version)))
         self.attempt([[]], True)
         self.assertIn("--prerelease", self.calls[1])
 

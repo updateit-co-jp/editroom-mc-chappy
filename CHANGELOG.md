@@ -6,6 +6,13 @@
 
 最初の安定版向けの機能・要件・配布物は [1.0.0 のリリースノート](release-notes/RELEASE_NOTES_1.0.0.md) を参照してください。配布状況は [公式 Releases](https://github.com/updateit-co-jp/editroom-mc-chappy/releases) で確認できます。
 
+## 1.0.0-dev007（開発版・1.0.0 のリリース候補版）
+
+- 表を含む会話の配置処理が無限再帰する問題を修正
+- コードブロックのコピーボタンの配置・重複とコピー結果の表示を改善
+
+詳細: [RELEASE_NOTES_1.0.0-dev007.md](release-notes/RELEASE_NOTES_1.0.0-dev007.md)
+
 ## 1.0.0-dev006（開発版・1.0.0 のリリース候補版）
 
 - SVN 状態・履歴・差分・文字コード・プロパティの扱いを修正

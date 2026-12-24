@@ -273,6 +273,31 @@ public final class SvnBackendAvailabilityTestMain {
                 var change=(SvnResult.DiffResult)run("diff",Map.of("path",text.toString(),"url","^/trunk","change",7),text,context);
                 require(change.unifiedDiff().contains((kind.equals("added")?"Added: ":"Deleted: ")+"file:///repo/trunk/a.txt")
                         && !change.unifiedDiff().contains("@@"),"empty history preserves direction without synthetic text hunks");
+                adapter.oneSidedProperty = new Property(null, kind.equals("added") ? "after" : "before");
+                String prefix = kind.equals("added") ? "Added: " : "Deleted: ";
+                for (String path : List.of("a.txt", "folder")) {
+                    adapter.summaryPath = path;
+                    String patch = ((SvnResult.DiffResult)run("diff",Map.of("path",text.toString(),"url","^/trunk","change",7),text,context)).unifiedDiff();
+                    require(patch.contains("Property changes on: file:///repo/trunk/" + path)
+                            && patch.contains(prefix + "test:property")
+                            && patch.contains(kind.equals("added") ? "+after" : "-before"), "one-sided property diff: " + patch);
+                    String ignored = ((SvnResult.DiffResult)run("diff",Map.of("path",text.toString(),"url","^/trunk","change",7,"ignoreProperties",true),text,context)).unifiedDiff();
+                    require(!ignored.contains("Property changes on:"), "ignoreProperties for added/deleted " + path);
+                    var summary = (SvnResult.SummaryResult)run("diff",Map.of("path",text.toString(),"url","^/trunk","change",7,"summarize",true),text,context);
+                    require(summary.items().size()==1 && !summary.items().getFirst().propertiesChanged(), "CLI summary reports props=none");
+                }
+                adapter.summaryPath = "a.txt";
+                adapter.oneSidedProperty = new Property(null, "");
+                String emptyProp = ((SvnResult.DiffResult)run("diff",Map.of("path",text.toString(),"url","^/trunk","change",7),text,context)).unifiedDiff();
+                require(emptyProp.contains(prefix + "test:property"), "empty property addition/deletion must not disappear");
+                adapter.oneSidedProperty = new Property(null, "x".repeat(SvnOutputLimiter.MAX_RAW_BYTES+1));
+                try {
+                    run("diff",Map.of("path",text.toString(),"url","^/trunk","change",7),text,context);
+                    throw new AssertionError("oversized one-sided property accepted");
+                } catch (SvnToolException expected) {
+                    require(expected.getMessage().contains("properties exceed the input limit"), "existing property limit");
+                }
+                adapter.oneSidedProperty = null;
             }
         } finally {
             try(var paths=java.nio.file.Files.walk(dir)) {for(Path p:paths.sorted(Comparator.reverseOrder()).toList()) java.nio.file.Files.deleteIfExists(p);}
@@ -469,7 +494,8 @@ public final class SvnBackendAvailabilityTestMain {
             return 8;
         }
         final CountDownLatch started = new CountDownLatch(1), stopped = new CountDownLatch(1);
-        String emptyHistoryKind;
+        String emptyHistoryKind, summaryPath = "a.txt";
+        Property oneSidedProperty;
         boolean block; Object start; long limit; String lastUrl, lastPeg;
         public LogRow[] getLogMessages(SVNUrl url, Object peg, Object startRevision, Object endRevision, boolean stopOnCopy, boolean verbose, long max) {
             calls.incrementAndGet(); lastUrl = url.toString(); lastPeg = peg.toString(); start = startRevision; limit = max;
@@ -494,6 +520,11 @@ public final class SvnBackendAvailabilityTestMain {
         }
         public DirectoryEntry[] getList(SVNUrl url, Object revision, Object peg, boolean recurse) { return new DirectoryEntry[] {new DirectoryEntry()}; }
         public Property[] getProperties(SVNUrl url, Object revision, Object peg, boolean recurse) {
+            if (emptyHistoryKind != null) {
+                require(revision.toString().equals(emptyHistoryKind.equals("added") ? "7" : "6"),
+                        "must query only the side that exists");
+                return oneSidedProperty == null ? new Property[0] : new Property[] {oneSidedProperty};
+            }
             if (url.toString().endsWith("/moved") && recurse)
                 return new Property[] {new Property(null, "real-prop-"+revision, new SVNUrl("file:///repo/old/a.txt"))};
             if(url.toString().endsWith("/old/a.txt") || url.toString().endsWith("/moved/a.txt"))
@@ -503,7 +534,7 @@ public final class SvnBackendAvailabilityTestMain {
         public Annotations annotate(SVNUrl url, Object start, Object end, Object peg, boolean ignoreMimeType, boolean merged) { return new Annotations(); }
         public Summary[] diffSummarize(SVNUrl url, Object peg, Object start, Object end, int depth, boolean ignoreAncestry) {
             if (depth != 5) throw new AssertionError("wrong repository diff depth");
-            return new Summary[] {emptyHistoryKind == null ? new Summary() : new Summary(emptyHistoryKind, false)};
+            return new Summary[] {emptyHistoryKind == null ? new Summary() : new Summary(emptyHistoryKind, false, summaryPath)};
         }
         public LogRow[] getLogMessages(java.io.File path, Object startRevision, Object endRevision, boolean stopOnCopy, boolean verbose, long max) throws InterruptedException {
             calls.incrementAndGet(); start = startRevision; limit = max;
@@ -604,10 +635,10 @@ public final class SvnBackendAvailabilityTestMain {
         public String getAuthor(int line) { return "user"; } public String getLine(int line) { return text; }
     }
     public static final class Summary {
-        private final String kind; private final boolean propertiesChanged;
-        Summary() { this("modified",true); }
-        Summary(String kind, boolean propertiesChanged) {this.kind=kind;this.propertiesChanged=propertiesChanged;}
-        public String getDiffKind() { return kind; } public boolean propsChanged() { return propertiesChanged; } public String getPath() { return "a.txt"; }
+        private final String kind, path; private final boolean propertiesChanged;
+        Summary() { this("modified",true,"a.txt"); }
+        Summary(String kind, boolean propertiesChanged, String path) {this.kind=kind;this.propertiesChanged=propertiesChanged;this.path=path;}
+        public String getDiffKind() { return kind; } public boolean propsChanged() { return propertiesChanged; } public String getPath() { return path; }
     }
     private static void require(boolean value, String label) { if (!value) throw new AssertionError(label); }
 }

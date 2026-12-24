@@ -331,7 +331,10 @@ public final class SubclipseBackend implements SvnBackend {
         Map<Object,String> directoryUrls = new HashMap<>();
         for (Object change : changes) {
             context.checkActive(); String kind = string(change, "getDiffKind");
-            boolean props = !r.ignoreProperties() && (Boolean) call(change, "propsChanged");
+            // For additions/deletions SVN's summary reports props=none (the node itself changed).
+            // Keep that compact summary convention; the full patch still needs the existing side's properties.
+            boolean oneSided = "added".equals(kind) || "deleted".equals(kind);
+            boolean props = !r.ignoreProperties() && !oneSided && (Boolean) call(change, "propsChanged");
             if (kind.equals("normal") && !props) continue;
             String relative = fileTarget ? "" : string(change, "getPath");
             String url = fileTarget ? target.toString() : SvnRepositoryTarget.child(target.toString(), relative);
@@ -347,14 +350,15 @@ public final class SubclipseBackend implements SvnBackend {
                 byte[] newBytes = kind.equals("deleted") ? new byte[0] : repositoryContent(c, newNode, to, fileTarget ? peg : to);
                 patch.append(contentPatch(url, oldBytes, newBytes, () -> context.textCharset(anchor.toPath())));
             }
-            if (props) {
+            if (props || oneSided && !r.ignoreProperties()) {
                 Map<String,String> oldProps = kind.equals("added") ? Map.of() : propertyMap(array(call(c.adapter, "getProperties", oldNode, from, fileTarget ? peg : from, false)));
                 Map<String,String> newProps = kind.equals("deleted") ? Map.of() : propertyMap(array(call(c.adapter, "getProperties", newNode, to, fileTarget ? peg : to, false)));
                 Set<String> names = new TreeSet<>(oldProps.keySet()); names.addAll(newProps.keySet());
                 for (String name : names) {
                     String oldValue = oldProps.getOrDefault(name, ""), newValue = newProps.getOrDefault(name, "");
                     if (!oldValue.equals(newValue) || oldProps.containsKey(name) != newProps.containsKey(name))
-                        patch.append("\nProperty changes on: ").append(url).append('\n').append(name).append('\n')
+                        patch.append("\nProperty changes on: ").append(url).append('\n')
+                                .append(!oldProps.containsKey(name) ? "Added: " : !newProps.containsKey(name) ? "Deleted: " : "Modified: ").append(name).append('\n')
                                 .append(SvnInternalDiff.unified(name, oldValue, newValue));
                 }
             }

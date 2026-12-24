@@ -50,7 +50,7 @@ require(view, (
     "scope, tool, arguments, FileChangeSupport::workspaceCharset, FileChangeSupport::explicitWorkspaceCharset)",
     "WorkspaceEditTools.definitions()", "WorkspaceEditTools.handles(request)",
     "WorkspaceReadCommandApprovals.automaticResponse(",
-    '"workspace-read-v1|svn-tools-v2|"',
+    '"workspace-read-v2|svn-tools-v2|"',
     '"item/fileChange/requestApproval".equals(request.method())',
     '"item/commandExecution/requestApproval".equals(request.method())',
 ), "view registration and approval routing")

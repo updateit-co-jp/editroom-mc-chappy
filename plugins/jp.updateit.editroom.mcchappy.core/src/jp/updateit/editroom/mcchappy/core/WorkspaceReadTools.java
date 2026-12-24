@@ -3,9 +3,6 @@ package jp.updateit.editroom.mcchappy.core;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -53,7 +50,8 @@ public final class WorkspaceReadTools {
                                         "limit", integer("Maximum matching files", 1, MAX_RESULTS)),
                                 List.of()),
                         function("search_text", "Search source files for a literal text string, returning "
-                                        + "matching filename, line number and text. Read-only, no shell.",
+                                        + "matching filename, line number and text. Files exceeding 1 MiB or not reliably decodable are skipped; "
+                                        + "the result reports incomplete searches. Read-only, no shell.",
                                 properties("path", string("Directory or file, relative to workspace root"),
                                         "query", string("Literal text to find (not regular expression)"),
                                         "ignoreCase", Map.of("type", "boolean"),
@@ -61,11 +59,13 @@ public final class WorkspaceReadTools {
                                 List.of("query")),
                         function("read_file", "Read an existing workspace text file, with line numbers. "
                                         + "Supports UTF-8, MS932 and EUC-JP (using the Eclipse file encoding) and reports the detected "
-                                        + "encoding (UTF-8, UTF-8 with BOM, MS932 or ASCII) in the header, "
+                                        + "encoding in the header. Limited to files of at most 1 MiB, "
                                         + "so use it to check a file's character encoding. Read-only, no shell.",
                                 properties("path", string("Workspace-relative, open-project-relative or "
                                                 + "absolute path to an existing text file"),
                                         "startLine", integer("Starting line, 1-based", 1, 1_000_000),
+                                        "startColumn", integer("Starting Unicode character on the first line, 1-based",
+                                                1, (int) MAX_FILE_BYTES),
                                         "maxLines", integer("Maximum lines to return", 1, 400)),
                                 List.of("path")))));
     }
@@ -129,7 +129,7 @@ public final class WorkspaceReadTools {
             }
             return switch (tool) {
             case "list_files" -> listFiles(scope, path, args);
-            case "search_text" -> searchText(scope, path, args);
+            case "search_text" -> searchText(scope, path, args, explicitCharset, defaultCharset);
             case "read_file" -> readFile(scope, path, args, explicitCharset, defaultCharset);
             default -> failure("Unsupported workspace read tool");
             };
@@ -222,7 +222,9 @@ public final class WorkspaceReadTools {
                 MAX_OUTPUT));
     }
 
-    private static Map<String, Object> searchText(ProjectScope scope, Path root, Map<String, Object> args)
+    private static Map<String, Object> searchText(ProjectScope scope, Path root, Map<String, Object> args,
+            java.util.function.BiFunction<Path, byte[], java.nio.charset.Charset> explicitResolver,
+            java.util.function.Function<Path, java.nio.charset.Charset> hintResolver)
             throws IOException {
         String query = JsonValues.string(args.get("query"));
         if (query == null || query.isBlank() || query.length() > MAX_QUERY
@@ -237,44 +239,72 @@ public final class WorkspaceReadTools {
         String needle = ignoreCase ? query.toLowerCase(Locale.ROOT) : query;
         SearchBudget budget = new SearchBudget();
         StringBuilder output = new StringBuilder("Literal matches for '").append(query).append("':\n");
+        boolean singleFile = Files.isRegularFile(root);
         java.util.function.Consumer<Path> searchOne = file -> {
-            if (budget.visited++ >= MAX_VISITED_FILES || budget.bytes >= MAX_SEARCH_BYTES
-                    || budget.results >= limit || output.length() >= MAX_OUTPUT) {
+            if (budget.visited >= MAX_VISITED_FILES || budget.bytes >= MAX_SEARCH_BYTES
+                    || budget.results >= limit || output.length() >= MAX_OUTPUT - 512) {
                 budget.truncated = true;
                 return;
             }
-            if (!Files.isRegularFile(file) || !scope.allowsWorkspaceRead(file)) {
+            if (!scope.allowsWorkspaceRead(file)) {
+                // Outside-scope entries are deliberately excluded, not searched.
                 return;
             }
+            budget.visited++;
             try {
+                if (!Files.isRegularFile(file)) {
+                    budget.skippedError++;
+                    budget.note("File disappeared or is not readable");
+                    return;
+                }
                 long size = Files.size(file);
-                if (size > MAX_FILE_BYTES || size > MAX_SEARCH_BYTES - budget.bytes) {
+                if (size > MAX_FILE_BYTES) {
+                    budget.skippedSize++;
+                    budget.note("File exceeds 1 MiB native search limit");
                     return;
                 }
-                budget.bytes += size;
-                String data = readText(file);
-                if (data == null) {
+                long remaining = MAX_SEARCH_BYTES - budget.bytes;
+                if (size > remaining) {
+                    budget.skippedSize++;
+                    budget.note("File exceeds remaining search byte budget");
                     return;
                 }
+                int allowed = (int) Math.min(MAX_FILE_BYTES, remaining);
+                byte[] bytes = readUpTo(file, allowed);
+                budget.bytes += bytes.length;
+                if (bytes.length > allowed) {
+                    budget.skippedSize++;
+                    budget.note("File grew beyond native search limit");
+                    return;
+                }
+                DecodedText decoded = decodeText(file, bytes, explicitResolver, hintResolver, false);
+                if (decoded == null) {
+                    budget.skippedText++;
+                    budget.note("Not a supported text file or cannot decode reliably");
+                    return;
+                }
+                budget.searched++;
                 int lineNumber = 0;
-                for (String line : data.split("\\R", -1)) {
+                for (String line : decoded.text().split("\\R", -1)) {
                     lineNumber++;
                     String candidate = ignoreCase ? line.toLowerCase(Locale.ROOT) : line;
                     if (candidate.contains(needle)) {
-                        if (budget.results >= limit || output.length() >= MAX_OUTPUT - 280) {
+                        String result = file + ":" + lineNumber + ":" + truncate(line, 240) + '\n';
+                        if (budget.results >= limit || output.length() + result.length() > MAX_OUTPUT - 512) {
                             budget.truncated = true;
                             break;
                         }
                         budget.results++;
-                        output.append(file).append(':').append(lineNumber).append(':')
-                                .append(truncate(line, 240)).append('\n');
+                        output.append(result);
                     }
                 }
-            } catch (IOException | RuntimeException ignored) {
-                // A changing or unreadable source file must not abort the scan.
+            } catch (IOException | RuntimeException error) {
+                // A changing or unreadable source file must not abort a directory scan.
+                budget.skippedError++;
+                budget.note(safeError(error));
             }
         };
-        if (Files.isRegularFile(root)) {
+        if (singleFile) {
             searchOne.accept(root);
         } else {
             Files.walkFileTree(root, new SimpleFileVisitor<>() {
@@ -293,12 +323,32 @@ public final class WorkspaceReadTools {
 
                 @Override
                 public FileVisitResult visitFileFailed(Path file, IOException error) {
+                    if (budget.visited >= MAX_VISITED_FILES) {
+                        budget.truncated = true;
+                        return FileVisitResult.TERMINATE;
+                    }
+                    budget.visited++;
+                    budget.skippedError++;
+                    budget.note(safeError(error));
                     return FileVisitResult.CONTINUE;
                 }
             });
         }
+        if (singleFile && budget.searched == 0) {
+            return failure("File was not searched: " + (budget.firstSkip == null
+                    ? "File missing or not readable" : budget.firstSkip));
+        }
+        boolean incomplete = budget.truncated || budget.searched != budget.visited || budget.skippedError != 0;
         output.append('(').append(budget.results).append(" lines, ").append(budget.visited)
-                .append(" files visited").append(budget.truncated ? "; truncated" : "").append(')');
+                .append(" files visited, ").append(budget.searched).append(" files searched");
+        if (incomplete) {
+            output.append("; incomplete search: ").append(budget.skippedSize).append(" skipped by size/budget, ")
+                    .append(budget.skippedText).append(" skipped as unsupported/undecodable, ")
+                    .append(budget.skippedError).append(" read/encoding errors");
+            if (budget.truncated) output.append("; result or scan limit reached");
+            if (budget.firstSkip != null) output.append("; example: ").append(truncate(budget.firstSkip, 240));
+        }
+        output.append(')');
         return success(truncate(output.toString(), MAX_OUTPUT));
     }
 
@@ -310,9 +360,13 @@ public final class WorkspaceReadTools {
             return failure("File is missing or not within the read-only workspace scope: " + path);
         }
         if (Files.size(path) > MAX_FILE_BYTES) {
-            return failure("File exceeds 1 MiB; narrow the request or use text search");
+            return failure("File exceeds 1 MiB native read/search limit; use another approved read method");
         }
-        DecodedText decoded = decodeText(path, explicitResolver, hintResolver);
+        byte[] bytes = readUpTo(path, (int) MAX_FILE_BYTES);
+        if (bytes.length > MAX_FILE_BYTES) {
+            return failure("File grew beyond 1 MiB native read limit");
+        }
+        DecodedText decoded = decodeText(path, bytes, explicitResolver, hintResolver, true);
         if (decoded == null) {
             return failure("Not a supported text file: " + path);
         }
@@ -325,16 +379,33 @@ public final class WorkspaceReadTools {
         }
         StringBuilder output = new StringBuilder(path + " (" + lines.length + " lines, encoding: "
                 + decoded.encoding() + "):\n");
+        int startColumn = boundedInt(args.get("startColumn"), 1, 1, (int) MAX_FILE_BYTES);
         int index = startLine - 1;
         for (; index < lines.length && index < startLine - 1 + maxLines; index++) {
-            String next = (index + 1) + ": " + lines[index] + '\n';
-            if (output.length() + next.length() > MAX_OUTPUT - 80) {
-                break;
+            String line = lines[index];
+            int column = index == startLine - 1 ? startColumn : 1;
+            if (column > line.codePointCount(0, line.length()) + 1) {
+                return failure("Requested startColumn exceeds line " + (index + 1));
             }
-            output.append(next);
+            int offset = line.offsetByCodePoints(0, column - 1);
+            String prefix = (index + 1) + (column == 1 ? "" : " [column " + column + "]") + ": ";
+            int available = MAX_OUTPUT - 160 - output.length() - prefix.length() - 1;
+            if (line.length() - offset > available) {
+                if (index != startLine - 1) break;
+                // A single long line cannot be recovered by advancing startLine.
+                // Return a bounded fragment and point to its next Unicode character.
+                int end = offset + available;
+                if (Character.isHighSurrogate(line.charAt(end - 1))) end--;
+                output.append(prefix).append(line, offset, end).append('\n');
+                int nextColumn = column + line.codePointCount(offset, end);
+                output.append("... truncated; continue with startLine=").append(index + 1)
+                        .append(", startColumn=").append(nextColumn);
+                return success(output.toString());
+            }
+            output.append(prefix).append(line, offset, line.length()).append('\n');
         }
         if (index < lines.length) {
-            output.append("... truncated; use startLine to read subsequent lines");
+            output.append("... truncated; continue with startLine=").append(index + 1).append(", startColumn=1");
         }
         return success(output.toString());
     }
@@ -343,23 +414,17 @@ public final class WorkspaceReadTools {
     private record DecodedText(String text, String encoding) {
     }
 
-    private static String readText(Path file) throws IOException {
-        DecodedText decoded = decodeText(file, null, null);
-        return decoded == null ? null : decoded.text();
+    private static byte[] readUpTo(Path file, int limit) throws IOException {
+        // Files.size() is only a snapshot; bound the actual read as well.
+        try (InputStream input = Files.newInputStream(file)) {
+            return input.readNBytes(limit + 1);
+        }
     }
 
-    private static DecodedText decodeText(Path file, java.util.function.BiFunction<Path, byte[], java.nio.charset.Charset> explicitResolver,
-            java.util.function.Function<Path, java.nio.charset.Charset> hintResolver) throws IOException {
-        // Files.size() checked by the caller is only a snapshot. A source
-        // modified concurrently (or a replaced file) can grow after that check.
-        // Never read an unbounded replacement into memory before checking size.
-        byte[] bytes;
-        try (InputStream input = Files.newInputStream(file)) {
-            bytes = input.readNBytes((int) MAX_FILE_BYTES + 1);
-        }
-        if (bytes.length > MAX_FILE_BYTES) {
-            throw new IOException("File grew beyond native read limit");
-        }
+    private static DecodedText decodeText(Path file, byte[] bytes,
+            java.util.function.BiFunction<Path, byte[], java.nio.charset.Charset> explicitResolver,
+            java.util.function.Function<Path, java.nio.charset.Charset> hintResolver,
+            boolean allowLossyRead) throws IOException {
         for (byte value : bytes) {
             if (value == 0) {
                 return null;
@@ -375,6 +440,7 @@ public final class WorkspaceReadTools {
             throw new IOException("Contents conflict with the Eclipse encoding " + explicit.displayName()
                     + "; refusing to guess a different encoding.");
         }
+        if (!allowLossyRead) return null;
         // With no Eclipse encoding, a lossy read is labelled and never used for editing.
         return new DecodedText(java.nio.charset.Charset.forName("windows-31j")
                 .decode(ByteBuffer.wrap(bytes)).toString(),
@@ -418,7 +484,16 @@ public final class WorkspaceReadTools {
     private static final class SearchBudget {
         int visited;
         int results;
+        int searched;
+        int skippedSize;
+        int skippedText;
+        int skippedError;
+        String firstSkip;
         long bytes;
         boolean truncated;
+
+        void note(String reason) {
+            if (firstSkip == null) firstSkip = reason;
+        }
     }
 }

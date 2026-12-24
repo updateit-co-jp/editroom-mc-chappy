@@ -134,6 +134,7 @@ public final class SvnBackendAvailabilityTestMain {
         checkEmptyAndBinary(context);
         checkByteDiff(context);
         checkEditroomSubclipse(resolved, context);
+        checkBlameCharset(context);
         checkCommitResultAfterBundleRemoval(runtime, context);
         plugin.stop(runtime.getBundleContext());
         require(runtime.getBundleContext().services.isEmpty(), "services leaked on stop");
@@ -291,6 +292,51 @@ public final class SvnBackendAvailabilityTestMain {
     private static SvnResult run(String operation, Map<String, Object> input, Path target, SvnExecutionContext context) throws Exception {
         return SvnBackendSupport.execute("subclipse", new SvnResolvedRequest(SvnRequestParser.parse(operation, input), target, List.of()), context);
     }
+    private static void checkBlameCharset(SvnExecutionContext parent) throws Exception {
+        String id = "jp.updateit.subclipse.core";
+        Platform.bundles.put(id, new Bundle());
+        ByteAwareJhlClientAdapter adapter = new ByteAwareJhlClientAdapter();
+        jp.updateit.subclipse.core.SVNProviderPlugin.client = adapter;
+        Path file = java.nio.file.Files.createTempFile("svn-blame-charset-", ".txt").toRealPath();
+        try {
+            var context = new SvnExecutionContext(parent.cancelled(), parent.deadline(), parent.credentials(),
+                    path -> java.nio.charset.Charset.forName("windows-31j"));
+            var local = (SvnResult.BlameResult) run("blame", Map.of("path", file.toString()), file, context);
+            require(local.lines().getFirst().text().equals("あいう") && local.lines().getFirst().revision() == 7
+                    && local.lines().getFirst().author().equals("user"), "use byte-aware blame with line metadata");
+            require(adapter.charset.equals("windows-31j") && adapter.anchor.getNumber() == 7 && adapter.end.equals("7"),
+                    "pass working-copy revision and charset to byte-aware API");
+            adapter.schedules = Map.of(file.toFile(), "add");
+            adapter.copySources = Map.of(file.toFile(), "file:///repo/trunk/source.txt");
+            run("blame", Map.of("path", file.toString()), file, context);
+            require(adapter.anchor.getNumber() == 4 && adapter.end.equals("4"), "copy must use source revision");
+            // For a child in an uncommitted directory copy, the URL overload cannot
+            // receive a workspace charset. Never pass replacement text as a successful result.
+            adapter.schedules = Map.of(file.getParent().toFile(), "add");
+            adapter.copySources = Map.of(file.getParent().toFile(), "file:///repo/trunk/source");
+            adapter.urlReplacement = true;
+            try {
+                run("blame", Map.of("path", file.toString()), file, context);
+                throw new AssertionError("copied child's undecodable annotation silently succeeded");
+            } catch (SvnToolException expected) {
+                require(expected.getMessage().contains("workspace charset"), "copied child diagnostic");
+            }
+            adapter.schedules = Map.of(file.toFile(), "add");
+            adapter.copySources = Map.of(file.toFile(), "file:///repo/trunk/source.txt");
+            adapter.urlReplacement = false;
+            adapter.fail = true;
+            try {
+                run("blame", Map.of("path", file.toString()), file, context);
+                throw new AssertionError("failed byte-aware annotation was silently retried");
+            } catch (SvnToolException expected) {
+                require(adapter.calls.get() == 3, "no fallback after native failure");
+            }
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+            Platform.bundles.remove(id);
+            jp.updateit.subclipse.core.SVNProviderPlugin.client = null;
+        }
+    }
     /** editroom-subclipse is used alone and is preferred, but its failure never selects Subclipse silently. */
     private static void checkEditroomSubclipse(SvnResolvedRequest request, SvnExecutionContext context) throws Exception {
         String original = "org.tigris.subversion.subclipse.core", editroom = "jp.updateit.subclipse.core";
@@ -377,7 +423,7 @@ public final class SvnBackendAvailabilityTestMain {
         private final long number; Revision() { this(7); } Revision(long number) { this.number = number; }
         public long getNumber() { return number; }
     }
-    public static final class JhlClientAdapter {
+    public static class JhlClientAdapter {
         final AtomicInteger calls = new AtomicInteger(), cancelled = new AtomicInteger(), commits = new AtomicInteger();
         Runnable onCommit;
         byte[] baseBytes; Map<String,byte[]> historyBytes = Map.of();
@@ -471,6 +517,23 @@ public final class SvnBackendAvailabilityTestMain {
             return new Summary[] {new Summary()};
         }
     }
+    public static final class ByteAwareJhlClientAdapter extends JhlClientAdapter {
+        String charset, end; Revision anchor; boolean fail, urlReplacement;
+        public Annotations annotateWithCharset(java.io.File file, Object start, Object end, Object peg,
+                boolean ignoreMime, boolean merged, String charset) {
+            calls.incrementAndGet();
+            if (fail) throw new IllegalArgumentException("invalid encoding");
+            this.charset = charset; this.anchor = (Revision) peg;
+            this.end = Long.toString(((Revision) end).getNumber());
+            return new Annotations("あいう");
+        }
+        @Override public Annotations annotate(java.io.File file, Object start, Object end) {
+            throw new AssertionError("legacy decode was used");
+        }
+        @Override public Annotations annotate(SVNUrl url, Object from, Object to, Object peg, boolean ignoreMimeType, boolean merged) {
+            return new Annotations(urlReplacement ? "\ufffd" : "あいう");
+        }
+    }
     public static final class Info {
         private final java.io.File file; private final String url;
         private String schedule = "normal", copySource;
@@ -512,8 +575,11 @@ public final class SvnBackendAvailabilityTestMain {
         public java.io.File getFile() { return file; } public String getName() { return "test:property"; } public String getValue() { return value; }
     }
     public static final class Annotations {
+        private final String text;
+        Annotations() { this("old"); }
+        Annotations(String text) { this.text = text; }
         public int numberOfLines() { return 1; } public long getRevision(int line) { return 7; }
-        public String getAuthor(int line) { return "user"; } public String getLine(int line) { return "old"; }
+        public String getAuthor(int line) { return "user"; } public String getLine(int line) { return text; }
     }
     public static final class Summary {
         private final String kind; private final boolean propertiesChanged;

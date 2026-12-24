@@ -214,7 +214,7 @@ public final class SubclipseBackend implements SvnBackend {
             return new PropListResult(List.copyOf(out));
         }
         case BLAME: {
-            Object annotations = remote == null ? call(c.adapter, "annotate", file, c.rev(r.revisionStart(), "1"), c.rev(r.revisionEnd(), "BASE"))
+            Object annotations = remote == null ? workingAnnotations(c, file, r, context)
                     : call(c.adapter, "annotate", remote, c.rev(r.revisionStart(), "1"), c.rev(r.revisionEnd(), "HEAD"), peg, false, false);
             List<BlameLine> out = new ArrayList<>(); int count = ((Number) call(annotations, "numberOfLines")).intValue();
             for (int i = r.startLine() - 1; i < count && out.size() < r.maxLines(); i++) {
@@ -234,6 +234,44 @@ public final class SubclipseBackend implements SvnBackend {
         }
         }
         throw new SvnToolException("Unsupported SVN operation");
+    }
+
+    /** Use the byte-aware editroom API when available, with the actual working-copy identity. */
+    private static Object workingAnnotations(Client c, File file, SvnRequest r, SvnExecutionContext context) throws Exception {
+        Object start = c.rev(r.revisionStart(), "1"), end = c.rev(r.revisionEnd(), "BASE");
+        boolean byteAware = Arrays.stream(c.adapter.getClass().getMethods())
+                .anyMatch(method -> method.getName().equals("annotateWithCharset") && method.getParameterCount() == 7);
+        if (!byteAware) return call(c.adapter, "annotate", file, start, end);
+        Object local = localInfo(c, file);
+        Base origin = base(c, file, local);
+        if (origin == null) throw new SvnToolException("The SVN target has not been committed yet, so it has no annotations");
+        // For a scheduled copy the source revision, not HEAD at the destination, is its committed identity.
+        Object anchor = origin.revision();
+        if (r.revisionEnd() == null || r.revisionEnd().equals("BASE")) end = anchor;
+        if ("BASE".equals(r.revisionStart())) start = anchor;
+        if (origin.copied()) {
+            // annotateWithCharset substitutes the repository URL for a copy root; WC-only
+            // revision keywords have to be resolved before that substitution.
+            if ("COMMITTED".equals(r.revisionStart()) || "PREV".equals(r.revisionStart()))
+                start = c.remoteRev(r.revisionStart(), "1", local);
+            if ("COMMITTED".equals(r.revisionEnd()) || "PREV".equals(r.revisionEnd()))
+                end = c.remoteRev(r.revisionEnd(), "BASE", local);
+        }
+        if (origin.copied() && call(local, "getCopyUrl") == null) {
+            // Children in an uncommitted directory copy do not name their original URL in WC info.
+            // URL annotation can honor the historical MIME charset, but exposes no workspace-charset argument.
+            Object annotations = call(c.adapter, "annotate", origin.url(), start, end, anchor, false, false);
+            int count = ((Number) call(annotations, "numberOfLines")).intValue();
+            for (int i = 0; i < count; i++) {
+                context.checkActive();
+                String line = (String) call(annotations, "getLine", i);
+                if (line.indexOf('\ufffd') >= 0)
+                    throw new SvnToolException("Copied-path annotation contains a replacement character; the JavaHL URL API cannot use the workspace charset. Use SVN CLI to inspect it.");
+            }
+            return annotations;
+        }
+        return call(c.adapter, "annotateWithCharset", file, start, end, anchor, false, false,
+                context.textCharset(file.toPath()).name());
     }
 
     private static InfoEntry repositoryInfoEntry(Object row, String target) throws Exception {

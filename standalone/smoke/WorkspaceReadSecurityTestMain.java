@@ -111,6 +111,8 @@ public final class WorkspaceReadSecurityTestMain {
             // Symlinks may require extra privileges on some Windows test hosts.
         }
 
+        checkSearchAndLongLines(scope, selected);
+
         String ps = "\"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -Command ";
         String rg = "rg --files -g AGENTS.md -g '*External*' -g '*FileStore*' -g '*Storage*' "
                 + "-g '*Import*' -g '*Orphan*' com.example.app.ui";
@@ -174,6 +176,63 @@ public final class WorkspaceReadSecurityTestMain {
                 "missing scope must fail closed");
 
         System.out.println("WORKSPACE NATIVE READ / WINDOWS APPROVAL SECURITY TEST PASSED");
+    }
+
+    /** Test the same tool entry point used for live Eclipse requests. */
+    private static void checkSearchAndLongLines(ProjectScope scope, Path selected) throws Exception {
+        Path samples = Files.createDirectory(selected.resolve("read-search-regression"));
+        Path euc = Files.writeString(samples.resolve("euc.txt"), "label=名\n", Charset.forName("EUC-JP"));
+        Path malformed = Files.write(samples.resolve("invalid.txt"), new byte[] {(byte) 0x81});
+        Files.writeString(samples.resolve("normal.txt"), "label=名\n");
+        Path big = Files.writeString(samples.resolve("huge.txt"), "label=名\n" + "x".repeat(1024 * 1024));
+        Files.write(samples.resolve("binary.dat"), new byte[] {0, 1, 2});
+        var explicit = (java.util.function.BiFunction<Path, byte[], Charset>) (p, bytes) ->
+                p.equals(euc) ? Charset.forName("EUC-JP") : p.equals(malformed) ? Charset.forName("UTF-8") : null;
+        var direct = WorkspaceReadTools.execute(scope, "search_text", Map.of("path", euc.toString(), "query", "名"),
+                null, explicit);
+        require(success(direct) && content(direct).contains("euc.txt:1:label=名"), "explicit EUC-JP search: " + direct);
+        require(content(WorkspaceReadTools.execute(scope, "read_file", Map.of("path", euc.toString()), null, explicit))
+                .contains("label=名"), "search and read must agree on encoding");
+        var wrong = WorkspaceReadTools.execute(scope, "search_text",
+                Map.of("path", malformed.toString(), "query", "名"), null, explicit);
+        require(!success(wrong) && content(wrong).contains("Eclipse encoding UTF-8"), "explicit invalid bytes must be rejected");
+        var oversized = WorkspaceReadTools.execute(scope, "search_text", Map.of("path", big.toString(), "query", "名"));
+        require(!success(oversized) && content(oversized).contains("1 MiB"), "oversized search must not report zero matches");
+        require(!content(WorkspaceReadTools.execute(scope, "read_file", Map.of("path", big.toString())))
+                .contains("use text search"), "oversized reads must not suggest the same-limited search");
+        var partial = WorkspaceReadTools.execute(scope, "search_text",
+                Map.of("path", samples.toString(), "query", "名"), null, explicit);
+        require(success(partial) && content(partial).contains("2 lines, 5 files visited, 2 files searched")
+                && content(partial).contains("1 skipped by size/budget")
+                && content(partial).contains("1 skipped as unsupported/undecodable")
+                && content(partial).contains("1 read/encoding errors")
+                && content(partial).contains("incomplete search"), "directory partial result: " + partial);
+        var absent = WorkspaceReadTools.execute(scope, "search_text",
+                Map.of("path", euc.toString(), "query", "not present"), null, explicit);
+        require(success(absent) && content(absent).contains("0 lines, 1 files visited, 1 files searched")
+                && !content(absent).contains("incomplete"), "true zero must remain distinguishable");
+
+        // Exercise UTF-16 surrogate boundaries via the public Unicode-character cursor.
+        String line = "😀".repeat(20_000) + "last";
+        Path longLine = Files.writeString(samples.resolve("long.txt"), line + "\nsecond\n");
+        String restored = "";
+        int column = 1;
+        while (true) {
+            var response = WorkspaceReadTools.execute(scope, "read_file",
+                    Map.of("path", longLine.toString(), "startLine", 1, "startColumn", column, "maxLines", 1));
+            String output = content(response);
+            require(success(response) && output.length() <= 24_000, "long line output must be bounded");
+            String fragment = output.split("\n", 3)[1];
+            restored += fragment.substring(fragment.indexOf(": ") + 2);
+            var continuation = java.util.regex.Pattern.compile("startLine=1, startColumn=(\\d+)").matcher(output);
+            if (!continuation.find()) break;
+            int next = Integer.parseInt(continuation.group(1));
+            require(next > column, "continuation must make progress");
+            column = next;
+        }
+        require(restored.equals(line), "every Unicode character of a long line must be recoverable");
+        require(content(WorkspaceReadTools.execute(scope, "read_file",
+                Map.of("path", longLine.toString(), "startLine", 2))).contains("2: second"), "next-line reads unchanged");
     }
 
     private static ServerRequest approval(String command, Path cwd) {

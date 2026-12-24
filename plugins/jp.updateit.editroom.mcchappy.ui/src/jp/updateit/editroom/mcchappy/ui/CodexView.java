@@ -6547,7 +6547,7 @@ public final class CodexView extends ViewPart
     private String currentThreadConfigurationSignature(IPreferenceStore store, ProjectScope projectScope) {
         EclipseToolSupport support = eclipseTools;
         Set<String> available = support == null ? Set.of() : support.availableTools();
-        return "workspace-read-v1|svn-tools-v2|" + EclipseToolRegistry.registrationSignature(store, available)
+        return "workspace-read-v2|svn-tools-v2|" + EclipseToolRegistry.registrationSignature(store, available)
                 + '|' + projectScope.signature();
     }
 

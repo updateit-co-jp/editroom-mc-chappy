@@ -165,6 +165,8 @@ code { font-family:ui-monospace,monospace; }
   vertical-align: top;
 }
 .feature-table th { color: var(--ink); }
+/* Size the heading column to whole English words instead of splitting them. */
+html:lang(en) .feature-table th { overflow-wrap: break-word; }
 .feature-table tr > :first-child { width: 21%; padding-left: 0; }
 .feature-table td { background: var(--wash); }
 .feature-table thead th { border-bottom: 2px solid var(--ink); }

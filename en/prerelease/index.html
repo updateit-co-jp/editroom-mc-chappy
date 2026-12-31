@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Pre-releases for evaluation | MC-Chappy</title>
+  <meta name="description" content="Find the update site and downloads for MC-Chappy evaluation builds.">
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../style.css">
+  <!-- locale:start -->
+  <link rel="alternate" hreflang="ja" href="https://updateit-co-jp.github.io/editroom-mc-chappy/prerelease/">
+  <link rel="alternate" hreflang="en" href="https://updateit-co-jp.github.io/editroom-mc-chappy/en/prerelease/">
+  <!-- locale:end -->
+</head>
+<body id="top" class="branded">
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="../"><img src="../../mark.svg" alt="" width="32" height="32">MC-Chappy</a>
+      <nav aria-label="Main navigation">
+        <a href="../#features">Features</a>
+        <a href="../install/">Installation</a>
+        <a href="https://github.com/updateit-co-jp/editroom-mc-chappy">GitHub</a>
+        <!-- locale:start -->
+        <a lang="ja" hreflang="ja" rel="alternate" href="../../prerelease/">日本語</a>
+        <!-- locale:end -->
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap guide-head">
+        <p class="crumb"><a href="../">MC-Chappy</a> / Pre-releases</p>
+        <h1>Pre-releases for evaluation</h1>
+        <p class="lead">These builds are not stable releases. Try them with an Eclipse installation and a workspace separate from the ones you normally use.</p>
+      </div>
+    </section>
+    <section class="wrap section" id="assets">
+      <h2>Pre-release update site</h2>
+      <p class="summary">The most recent evaluation build is <strong>v1.0.0-dev008</strong>. For normal use, install <a href="../install/">stable release 1.0.0</a>. The plug-in requires an Eclipse IDE running on Java 21 or later. The build targets Eclipse 2025-06 (4.36).</p>
+      <p>This build fixes a problem in SVN CLI annotations (blame) where lines were matched to the wrong authors or revisions. It also improves how the target revision is determined, how authentication is handled and how line boundaries are handled during search and reads.</p>
+      <p class="url-label"><a href="../../updates/preview/">Pre-release p2 URL to paste into Eclipse</a></p>
+      <code class="repo-url">https://updateit-co-jp.github.io/editroom-mc-chappy/updates/preview/</code>
+      <ol class="steps">
+        <li>Open Help → Install New Software… → Add… and paste the URL above into Location.</li>
+        <li>Select <strong>EDITROOM-mc-chappy</strong>. The chat font is optional.</li>
+        <li>Review the items, install the plug-in and restart Eclipse. Then follow the <a href="../install/#check">post-installation steps</a>.</li>
+      </ol>
+      <p class="fine">Fresh installs from the published update site are tested with Eclipse 4.36 on Linux. The automated checks do not cover installation on Windows or macOS.</p>
+      <p class="fine">Settings are not guaranteed to be compatible between evaluation builds.</p>
+    </section>
+    <section class="wrap row" id="archive">
+      <div><p class="kicker">v1.0.0-dev008</p><h2>Install from a ZIP</h2></div>
+      <div>
+        <dl class="downloads">
+          <div><dt>Update site (update-site)</dt><dd>Select this ZIP with Archive… in Eclipse. <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0-dev008/editroom-mc-chappy-update-site-1.0.0-dev008.zip">ZIP</a> / <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0-dev008/editroom-mc-chappy-update-site-1.0.0-dev008.zip.sha256">SHA-256</a></dd></div>
+          <div><dt>Offline installer (zero-network-installer)</dt><dd>Includes installation scripts that do not connect to an update site. <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0-dev008/editroom-mc-chappy-zero-network-installer-1.0.0-dev008.zip">ZIP</a> / <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0-dev008/editroom-mc-chappy-zero-network-installer-1.0.0-dev008.zip.sha256">SHA-256</a></dd></div>
+          <div><dt>Manual installation (dropins)</dt><dd>Extract into <code>dropins/</code>. <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0-dev008/editroom-mc-chappy-dropins-1.0.0-dev008.zip">ZIP</a> / <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0-dev008/editroom-mc-chappy-dropins-1.0.0-dev008.zip.sha256">SHA-256</a></dd></div>
+        </dl>
+        <p>Follow the same steps as in the <a href="../install/#archive">installation guide</a>.</p>
+        <p class="fine"><a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/tag/v1.0.0-dev008">Pre-release notes and downloads ↗</a></p>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <nav class="editroom" aria-label="EDITROOM">
+        <p class="editroom__about"><img src="../../assets/editroom.svg" alt="EDITROOM" width="112" height="29"><span lang="en">OSS projects by update it, Inc.</span></p>
+        <ul class="editroom__products" role="list">
+          <li><a href="https://updateit-co-jp.github.io/editroom-tracmoon/">trac moon</a></li>
+          <li><a href="https://updateit-co-jp.github.io/editroom-subclipse/">editroom-subclipse</a></li>
+          <li><a href="https://updateit-co-jp.github.io/editroom-mc-chappy/en/">MC-Chappy</a></li>
+        </ul>
+      </nav>
+      <div class="footer-product">
+        <nav class="links" aria-label="MC-Chappy">
+          <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases">GitHub Releases</a>
+          <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/blob/main/LICENSE">License</a>
+        </nav>
+        <p>Codex is a trademark of OpenAI. Eclipse is a trademark of the Eclipse Foundation AISBL.</p>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

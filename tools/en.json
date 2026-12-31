@@ -63,7 +63,7 @@
   "導入中に更新サイトへ接続させたくない場合は、{0}zero-network-installer{1} の ZIP を使います。Eclipse を終了し、ZIP を展開して、OS に合うスクリプトを実行します。": "To avoid contacting an update site during installation, use the {0}zero-network-installer{1} ZIP. Close Eclipse, extract the ZIP and run the script for your operating system.",
   "Windows（PowerShell）": "Windows (PowerShell)",
   "手動で配置する {0}dropins{1} の ZIP もあります。どちらもフォントを含みます。手順の詳細は{2}導入ドキュメント{3}を参照してください。": "A {0}dropins{1} ZIP is also available for manual installation. Both ZIPs include the font. See the {2}installation documentation{3} for details.",
-  "Codex CLI をプラグインから取得するときは、別途ネット接続が必要です。": "Downloading Codex CLI through the plug-in requires a separate network connection.",
+  "Codex CLI をプラグインから取得するときは、別途ネット接続が必要です。": "You still need internet access to download Codex CLI through the plug-in.",
   "05 / 使い始める": "05 / Getting started",
   "導入後の確認": "After installation",
   "{0}ウィンドウ → ビューの表示 → その他 → MC-Chappy{1}（Window → Show View → Other…）で、MC-Chappy ビューを開きます。": "Open the MC-Chappy view via {0}Window → Show View → Other… → MC-Chappy{1}.",

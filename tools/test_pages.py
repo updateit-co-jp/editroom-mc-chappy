@@ -14,6 +14,8 @@ class Document(HTMLParser):
         self.text = []
         self.lang = None
         self.links = []
+        self.link_texts = []
+        self.current_link = None
         self.resources = []
         self.ids = []
         self.codes = []
@@ -31,6 +33,8 @@ class Document(HTMLParser):
             self.codes.append("")
         if "href" in a:
             self.links.append((name, a))
+            if name == "a":
+                self.current_link = [a["href"], ""]
         for key in ("href", "src"):
             if key in a:
                 self.resources.append(a[key])
@@ -39,10 +43,15 @@ class Document(HTMLParser):
 
     def handle_data(self, data):
         self.text.append(data)
+        if self.current_link is not None:
+            self.current_link[1] += data
         if self.in_code:
             self.codes[-1] += data
 
     def handle_endtag(self, name):
+        if name == "a" and self.current_link is not None:
+            self.link_texts.append(self.current_link)
+            self.current_link = None
         if name == "code":
             self.in_code = False
 
@@ -105,6 +114,24 @@ class PublishedPages(unittest.TestCase):
                 versions = re.compile(r"v?\d+(?:\.\d+)+(?:-dev\d+)?|20\d\d-\d\d|Java 21")
                 self.assertEqual(Counter(versions.findall(" ".join(ja.text))),
                                  Counter(versions.findall(" ".join(en.text))))
+
+    def test_japanese_resource_labels(self):
+        # Direct release pages currently have Japanese release notes.
+        # The two detailed guides also have Japanese text only.
+        # Revisit these expectations when those resources are translated.
+        github = "https://github.com/updateit-co-jp/editroom-mc-chappy/"
+        guides = {"blob/main/docs/install.md", "blob/main/docs/codex-cli-setup.md"}
+        for page, doc in self.docs.items():
+            if page.parts[0] != "en":
+                continue
+            for href, label in doc.link_texts:
+                if not href.startswith(github):
+                    continue
+                destination = href.removeprefix(github)
+                with self.subTest(page=str(page), link=href):
+                    if destination in guides or destination.startswith("releases/tag/"):
+                        self.assertIn("in Japanese", label,
+                                      "Language notice must be part of the link text")
 
     def test_p2_urls_still_address_repositories(self):
         # English HTML paths explain the p2 sites; they must never be installed in Eclipse.

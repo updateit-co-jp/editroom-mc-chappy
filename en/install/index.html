@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Installation guide | MC-Chappy</title>
+  <meta name="description" content="Install MC-Chappy in Eclipse and check that it is ready to use.">
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../style.css">
+  <!-- locale:start -->
+  <link rel="alternate" hreflang="ja" href="https://updateit-co-jp.github.io/editroom-mc-chappy/install/">
+  <link rel="alternate" hreflang="en" href="https://updateit-co-jp.github.io/editroom-mc-chappy/en/install/">
+  <!-- locale:end -->
+</head>
+<body id="top" class="branded">
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="../"><img src="../../mark.svg" alt="" width="32" height="32">MC-Chappy</a>
+      <nav aria-label="Main navigation">
+        <a href="../#features">Features</a>
+        <a href="../install/">Installation</a>
+        <a href="https://github.com/updateit-co-jp/editroom-mc-chappy">GitHub</a>
+        <!-- locale:start -->
+        <a lang="ja" hreflang="ja" rel="alternate" href="../../install/">日本語</a>
+        <!-- locale:end -->
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap guide-head">
+        <p class="crumb"><a href="../">MC-Chappy</a> / Installation</p>
+        <h1>Installation guide</h1>
+        <p class="lead">Install MC-Chappy in Eclipse and open your first session.</p>
+        <p class="release-note"><strong>Stable release 1.0.0</strong> is available. For normal use, install from the stable update site. To evaluate a pre-release instead, see the <a href="../prerelease/">pre-release guide</a>.</p>
+        <nav class="contents" aria-label="On this page"><a href="#before">Requirements</a><a href="#steps">Update site</a><a href="#archive">ZIP</a><a href="#offline">Offline</a><a href="#check">Getting started</a></nav>
+      </div>
+    </section>
+    <section class="wrap row" id="before">
+      <div><p class="kicker">01 / Preparation</p><h2>Before you start</h2></div>
+      <div><p>You need <strong>an Eclipse IDE running on Java 21 or later</strong>. The build targets Eclipse 2025-06 (4.36). Check the release notes for the requirements of the version you are installing.</p>
+      <p class="fine">You also need OpenAI Codex CLI and an account that can use it. The plug-in can download the CLI after installation.</p></div>
+    </section>
+    <section class="wrap row" id="steps">
+      <div><p class="kicker">02 / Eclipse</p><h2>Install from the update site</h2></div>
+      <div><p class="url-label"><a href="../../updates/stable/">Stable p2 URL to paste into Eclipse</a></p>
+      <code class="repo-url">https://updateit-co-jp.github.io/editroom-mc-chappy/updates/stable/</code>
+      <ol class="steps">
+        <li>In Eclipse, open <strong>Help → Install New Software…</strong> and select <strong>Add…</strong>.</li>
+        <li>Enter a name such as “MC-Chappy” and paste the update site URL into <strong>Location</strong>. Do not use the URL of this guide or the GitHub release page.</li>
+        <li>Select <strong>EDITROOM-mc-chappy</strong>. The chat font (UDEV Gothic NF) is optional. To install it, also select “EDITROOM-mc-chappy - Optional Fonts”.</li>
+        <li>Review the items and license, install the plug-in and restart Eclipse. The JARs are unsigned, including in stable releases. If Eclipse asks whether you trust the content, check its source and contents against your organization’s policy. Do not disable verification across Eclipse.</li>
+      </ol><p class="fine"><a href="https://help.eclipse.org/latest/topic/org.eclipse.platform.doc.user/tasks/tasks-127.htm">Eclipse Help: Adding software sites ↗</a></p></div>
+    </section>
+    <section class="wrap row" id="archive">
+      <div><p class="kicker">03 / Archive</p><h2>Install from a ZIP</h2></div>
+      <div>
+        <p>Under Assets on the <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/tag/v1.0.0.release">stable 1.0.0 release page (notes in Japanese)</a>, download the ZIP for your installation method and its matching SHA-256 file. The “Source code” archives are not installers.</p>
+        <dl class="downloads">
+          <div><dt>Update site (update-site)</dt><dd><a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0.release/editroom-mc-chappy-update-site-1.0.0.zip">ZIP</a> / <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0.release/editroom-mc-chappy-update-site-1.0.0.zip.sha256">SHA-256</a></dd></div>
+          <div><dt>Offline installer (zero-network-installer)</dt><dd><a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0.release/editroom-mc-chappy-zero-network-installer-1.0.0.zip">ZIP</a> / <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0.release/editroom-mc-chappy-zero-network-installer-1.0.0.zip.sha256">SHA-256</a></dd></div>
+          <div><dt>Manual installation (dropins)</dt><dd><a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0.release/editroom-mc-chappy-dropins-1.0.0.zip">ZIP</a> / <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases/download/v1.0.0.release/editroom-mc-chappy-dropins-1.0.0.zip.sha256">SHA-256</a></dd></div>
+        </dl>
+        <p>Download the matching <code>.sha256</code> file and check that the ZIP has the same SHA-256 digest. This checks the file contents; it is not a publisher signature.</p>
+        <p>In Eclipse, choose Install New Software… → Add… → Archive… and select the <strong>update-site</strong> ZIP without extracting it. Then follow the <a href="#steps">update site instructions</a> from step 3.</p>
+      </div>
+    </section>
+    <section class="wrap row" id="offline">
+      <div><p class="kicker">04 / Offline</p><h2>Install without connecting to an update site</h2></div>
+      <div>
+        <p>To avoid contacting an update site during installation, use the <strong>zero-network-installer</strong> ZIP. Close Eclipse, extract the ZIP and run the script for your operating system.</p>
+        <p class="url-label">macOS</p>
+        <pre><code>./install-macos.command "/Applications/Eclipse.app"</code></pre>
+        <p class="url-label">Linux</p>
+        <pre><code>./install-linux.sh /opt/eclipse</code></pre>
+        <p class="url-label">Windows (PowerShell)</p>
+        <pre><code>powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -EclipsePath "C:\eclipse"</code></pre>
+        <p class="fine">A <strong>dropins</strong> ZIP is also available for manual installation. Both ZIPs include the font. See the <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/blob/main/docs/install.md">installation documentation (in Japanese)</a> for details.</p>
+        <p class="fine">You still need internet access to download Codex CLI through the plug-in.</p>
+      </div>
+    </section>
+    <section class="wrap row" id="check">
+      <div><p class="kicker">05 / Getting started</p><h2>After installation</h2></div>
+      <div><ol class="steps">
+        <li>Open the MC-Chappy view via <strong>Window → Show View → Other… → MC-Chappy</strong>.</li>
+        <li>If Codex CLI is not installed, the plug-in downloads it automatically from its official GitHub releases. To use an existing installation instead, change the MC-Chappy preferences. See <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/blob/main/docs/codex-cli-setup.md">Codex CLI setup (in Japanese)</a>.</li>
+        <li>If something goes wrong, check the Eclipse Error Log. Report bugs in <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/issues">GitHub Issues</a>. Include your OS, Eclipse and Java versions, the name of the package you installed and steps to reproduce the issue. Leave out credentials and confidential information.</li>
+      </ol></div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <nav class="editroom" aria-label="EDITROOM">
+        <p class="editroom__about"><img src="../../assets/editroom.svg" alt="EDITROOM" width="112" height="29"><span lang="en">OSS projects by update it, Inc.</span></p>
+        <ul class="editroom__products" role="list">
+          <li><a href="https://updateit-co-jp.github.io/editroom-tracmoon/">trac moon</a></li>
+          <li><a href="https://updateit-co-jp.github.io/editroom-subclipse/">editroom-subclipse</a></li>
+          <li><a href="https://updateit-co-jp.github.io/editroom-mc-chappy/en/">MC-Chappy</a></li>
+        </ul>
+      </nav>
+      <div class="footer-product">
+        <nav class="links" aria-label="MC-Chappy">
+          <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/releases">GitHub Releases</a>
+          <a href="https://github.com/updateit-co-jp/editroom-mc-chappy/blob/main/LICENSE">License</a>
+        </nav>
+        <p>Codex is a trademark of OpenAI. Eclipse is a trademark of the Eclipse Foundation AISBL.</p>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
